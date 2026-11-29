@@ -2,8 +2,12 @@ import Foundation
 import Testing
 @testable import PriceIsland
 
-@Test func decodesBinanceTradeWithExactPriceAndTimestamp() throws {
-    let message = Data(#"{"e":"trade","E":1672515782200,"s":"BTCUSDT","t":42,"p":"91234.56000000","T":1672515782136}"#.utf8)
+@Test func subscribesToUSDMarginedPerpetualTradePrices() {
+    #expect(BinanceTradeStream.url.absoluteString == "wss://fstream.binance.com/market/ws/btcusdt@aggTrade")
+}
+
+@Test func decodesPerpetualAggregateTradeWithExactPriceAndTimestamp() throws {
+    let message = Data(#"{"e":"aggTrade","E":1672515782200,"s":"BTCUSDT","a":42,"p":"91234.56000000","T":1672515782136}"#.utf8)
     let trade = try #require(BinanceTradeStream.decode(message))
 
     #expect(trade.id == 42)
@@ -13,11 +17,14 @@ import Testing
 }
 
 @Test(arguments: [
+    #"{"e":"trade","s":"BTCUSDT","t":42,"p":"91234.56","T":1672515782136}"#,
+    #"{"e":"markPriceUpdate","s":"BTCUSDT","p":"91234.56","E":1672515782200}"#,
+    #"{"e":"aggTrade","s":"BTCUSDT_261225","a":42,"p":"91234.56","T":1672515782136}"#,
     #"{"e":"serverShutdown","E":1672515782200}"#,
-    #"{"e":"trade","s":"ETHUSDT","t":42,"p":"91234.56","T":1672515782136}"#,
-    #"{"e":"trade","s":"BTCUSDT","t":42,"p":"91234.56x","T":1672515782136}"#,
-    #"{"e":"trade","s":"BTCUSDT","t":42,"p":"0.00","T":1672515782136}"#,
-    #"{"e":"trade","s":"BTCUSDT","t":42,"p":"91234.56"}"#,
+    #"{"e":"aggTrade","s":"ETHUSDT","a":42,"p":"91234.56","T":1672515782136}"#,
+    #"{"e":"aggTrade","s":"BTCUSDT","a":42,"p":"91234.56x","T":1672515782136}"#,
+    #"{"e":"aggTrade","s":"BTCUSDT","a":42,"p":"0.00","T":1672515782136}"#,
+    #"{"e":"aggTrade","s":"BTCUSDT","a":42,"p":"91234.56"}"#,
     "not JSON"
 ])
 func ignoresMessagesThatCannotSupplyABTCPrice(message: String) {

@@ -11,20 +11,20 @@ struct Trade: Equatable {
 }
 
 enum BinanceTradeStream {
-    static let url = URL(string: "wss://data-stream.binance.vision/ws/btcusdt@trade")!
+    static let url = URL(string: "wss://fstream.binance.com/market/ws/btcusdt@aggTrade")!
 
     private struct Event: Decodable {
         let e: String
         let s: String?
-        let t: Int64?
+        let a: Int64?
         let p: String?
         let T: Int64?
     }
 
     static func decode(_ data: Data) -> Trade? {
         guard let event = try? JSONDecoder().decode(Event.self, from: data),
-              event.e == "trade", event.s == "BTCUSDT",
-              let id = event.t, id >= 0, let time = event.T, time > 0,
+              event.e == "aggTrade", event.s == "BTCUSDT",
+              let id = event.a, id >= 0, let time = event.T, time > 0,
               let rawPrice = event.p,
               rawPrice.wholeMatch(of: /[0-9]+(?:\.[0-9]+)?/) != nil,
               let price = Decimal(string: rawPrice, locale: Locale(identifier: "en_US_POSIX")),

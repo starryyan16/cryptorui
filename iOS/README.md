@@ -1,0 +1,33 @@
+# 在 iPhone 上看 BTCUSDT 永续合约
+
+打开 App，收到第一笔 Binance U 本位 BTCUSDT 永续合约成交后，点「开启实时活动」。支持灵动岛的机型会在顶部显示价格，长按可展开查看成交时间；其他支持的 iPhone 可在锁屏查看。这个工程的最低系统版本为 iOS 18。
+
+## 安装 iOS SDK
+
+iOS SDK 随完整版 Xcode 提供。macOS 15.5 可以安装 Xcode 16.4，内含 iOS 18.5 SDK。从 Apple 下载后，将 Xcode.app 放入「应用程序」，打开一次完成组件安装。若 iPhone 系统或本机 macOS 已更新，可按 Apple 的支持表选择版本。[下载 Xcode](https://developer.apple.com/download/all/?q=Xcode%2016.4) · [兼容版本](https://developer.apple.com/xcode/system-requirements/)
+
+在 Xcode → Settings → Locations 中，把 **Command Line Tools** 设为刚安装的 Xcode。在终端运行下面两条命令。第一条应列出 iOS，第二条会打印真机 SDK 的完整路径。
+
+```sh
+xcodebuild -showsdks
+xcrun --sdk iphoneos --show-sdk-path
+```
+
+## 签名并安装到自己的 iPhone
+
+1. 在 Xcode → Settings → Accounts 登录 Apple 账户，选中开发团队。打开 **Manage Certificates**，已有 **Apple Development** 证书即可使用，也可以点「+」创建。运行 `security find-identity -v -p codesigning` 可查看钥匙串中带私钥的有效签名身份。使用自己的 iPhone 测试本地实时活动，可以选择 Personal Team。[Apple 证书说明](https://developer.apple.com/documentation/xcode/sharing-your-teams-signing-certificates) · [个人团队说明](https://developer.apple.com/help/account/basics/about-your-developer-account)
+2. 打开同目录的 **PriceIsland.xcodeproj**。在两个 targets（PriceIslandPhone 和 PriceIslandWidget）的 **Signing & Capabilities** 中勾选 **Automatically manage signing**，并选择同一个 Team。若默认 Bundle ID 已被占用，在本目录创建 `Local.xcconfig`，写入 `PRICE_ISLAND_APP_ID = com.yourname.btcisland`，将示例换成自己的唯一标识；扩展会自动追加 `.widget`。
+3. 将 iPhone 连接到 Mac，按设备提示完成配对并启用开发者模式。选择 **PriceIslandPhone** scheme 和自己的 iPhone，点击运行。只想先看界面时，可选择带灵动岛的 iPhone 模拟器，模拟器运行无需开发签名。[Apple 真机运行指南](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
+
+## 前台与后台更新
+
+App 打开时通过 WebSocket 接收成交，默认模式下每约 2 秒把最新值更新到已开启的实时活动。切出 App 后，默认模式的报价会在成交 15 秒后显示「待更新」。如需锁屏或切换 App 后继续收到报价，可配置 APNs 广播频道和一台持续运行的推送主机。推送程序按约 60 秒采样，过期时间按成交时间计算，实际送达频率由 iOS 决定。[后台推送配置](Push/README.md)
+
+在项目根目录可运行以下命令，验证手机端报价状态、广播消息和现有行情实现。
+
+```sh
+swiftc -swift-version 6 iOS/Shared/PerpetualQuote.swift iOS/Tests/QuoteStateChecks.swift -o /tmp/price-island-quote-check
+/tmp/price-island-quote-check
+node --test iOS/Push/relay.test.mjs
+PRICE_ISLAND_LIVE_TEST=1 swift test
+```

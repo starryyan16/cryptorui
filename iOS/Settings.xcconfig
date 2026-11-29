@@ -1,0 +1,3 @@
+PRICE_ISLAND_APP_ID = local.priceisland.phone
+PRICE_ISLAND_CHANNEL =
+#include? "Local.xcconfig"

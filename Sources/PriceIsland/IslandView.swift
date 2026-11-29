@@ -25,7 +25,7 @@ struct IslandView: View {
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(expanded ? "收起行情" : "展开 BTC/USDT 行情")
+            .accessibilityLabel(expanded ? "收起行情" : "展开 BTCUSDT U 本位永续合约行情")
             .accessibilityValue(expanded ? feed.connection.label : "\(priceText) USDT，\(feed.connection.label)")
 
             if expanded {
@@ -47,7 +47,7 @@ struct IslandView: View {
     private var compactHeader: some View {
         HStack(spacing: 8) {
             bitcoinMark(size: 20)
-            Text("BTC/USDT")
+            Text("BTCUSDT 永续")
                 .font(.system(size: 11, weight: .semibold))
             Spacer(minLength: 4)
             Text(priceText)
@@ -75,10 +75,10 @@ struct IslandView: View {
         HStack(spacing: 9) {
             bitcoinMark(size: 29)
             VStack(alignment: .leading, spacing: 3) {
-                Text("BTC/USDT")
+                Text("BTCUSDT")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.white)
-                Text("Binance 现货")
+                Text("Binance · U 本位永续")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(muted)
             }

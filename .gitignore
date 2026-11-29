@@ -1,3 +1,5 @@
 .DS_Store
 /.build/
 /dist/
+/iOS/Local.xcconfig
+**/xcuserdata/
