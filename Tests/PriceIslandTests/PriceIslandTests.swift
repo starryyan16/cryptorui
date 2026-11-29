@@ -1,0 +1,128 @@
+import Foundation
+import Testing
+@testable import PriceIsland
+
+@Test func decodesBinanceTradeWithExactPriceAndTimestamp() throws {
+    let message = Data(#"{"e":"trade","E":1672515782200,"s":"BTCUSDT","t":42,"p":"91234.56000000","T":1672515782136}"#.utf8)
+    let trade = try #require(BinanceTradeStream.decode(message))
+
+    #expect(trade.id == 42)
+    #expect(trade.price == Decimal(9_123_456) / 100)
+    #expect(trade.time == Date(timeIntervalSince1970: 1_672_515_782.136))
+    #expect(trade.priceText(locale: Locale(identifier: "en_US")) == "91,234.56")
+}
+
+@Test(arguments: [
+    #"{"e":"serverShutdown","E":1672515782200}"#,
+    #"{"e":"trade","s":"ETHUSDT","t":42,"p":"91234.56","T":1672515782136}"#,
+    #"{"e":"trade","s":"BTCUSDT","t":42,"p":"91234.56x","T":1672515782136}"#,
+    #"{"e":"trade","s":"BTCUSDT","t":42,"p":"0.00","T":1672515782136}"#,
+    #"{"e":"trade","s":"BTCUSDT","t":42,"p":"91234.56"}"#,
+    "not JSON"
+])
+func ignoresMessagesThatCannotSupplyABTCPrice(message: String) {
+    #expect(BinanceTradeStream.decode(Data(message.utf8)) == nil)
+}
+
+@Test @MainActor func reconnectsWithoutDroppingTheLatestTrade() async {
+    let feed = QuoteFeed()
+    let first = Trade(id: 9, price: 60_000, time: .now)
+    let second = Trade(id: 10, price: 60_001, time: .now)
+    let duplicate = Trade(id: 9, price: 1, time: .now)
+    var attempts = 0
+    var delays: [Duration] = []
+
+    await feed.follow(connect: { receive in
+        attempts += 1
+        if attempts == 1 {
+            #expect(feed.connection == .connecting)
+            receive(first)
+            #expect(feed.connection == .live)
+        }
+        if attempts == 2 {
+            #expect(feed.connection == .reconnecting)
+            #expect(feed.trade == first)
+            receive(second)
+            receive(duplicate)
+            #expect(feed.connection == .live)
+        }
+        throw URLError(.networkConnectionLost)
+    }, wait: { duration in
+        #expect(feed.connection == .reconnecting)
+        delays.append(duration)
+        if delays.count == 2 { throw CancellationError() }
+    })
+
+    #expect(delays == [.seconds(1), .seconds(1)])
+    #expect(feed.trade == second)
+}
+
+@Test @MainActor func backsOffWhileBinanceIsUnreachable() async {
+    let feed = QuoteFeed()
+    var delays: [Duration] = []
+
+    await feed.follow(connect: { _ in
+        throw URLError(.notConnectedToInternet)
+    }, wait: { duration in
+        delays.append(duration)
+        if delays.count == 8 { throw CancellationError() }
+    })
+
+    #expect(delays == [1, 2, 4, 8, 16, 30, 30, 30].map { .seconds($0) })
+    #expect(feed.connection == .reconnecting)
+    #expect(feed.trade == nil)
+}
+
+@Test @MainActor func publishesTheLastTradeInABurstEvenIfNoMoreArrive() async {
+    let feed = QuoteFeed()
+    let first = Trade(id: 9, price: 60_000, time: .now)
+    let second = Trade(id: 10, price: 60_001, time: .now)
+    let latest = Trade(id: 11, price: 60_002, time: .now)
+
+    await feed.follow(connect: { receive in
+        receive(first)
+        receive(second)
+        receive(latest)
+        #expect(feed.trade == first)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(feed.trade == latest)
+    }, wait: { _ in throw CancellationError() })
+}
+
+@Test(arguments: [true, false])
+func centersBelowTheMenuBarAndCameraHousing(expanded: Bool) {
+    let screen = CGRect(x: -1_280, y: 200, width: 1_280, height: 832)
+    let visible = CGRect(x: -1_280, y: 260, width: 1_280, height: 730)
+    let notched = IslandLayout.frame(expanded: expanded, screen: screen, visible: visible, topInset: 45)
+    let external = IslandLayout.frame(expanded: expanded, screen: screen, visible: visible, topInset: 0)
+
+    #expect(notched.midX == screen.midX)
+    #expect(notched.maxY == 981)
+    #expect(external.midX == screen.midX)
+    #expect(external.maxY == 984)
+    #expect(notched.height == (expanded ? 143 : 36))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["PRICE_ISLAND_LIVE_TEST"] == "1"))
+@MainActor func receivesLiveTradesFromBinance() async throws {
+    let (trades, output) = AsyncStream.makeStream(of: Trade.self, bufferingPolicy: .bufferingNewest(1))
+    let connection = Task {
+        defer { output.finish() }
+        try await BinanceTradeStream.connect { output.yield($0) }
+    }
+    let timeout = Task {
+        try await Task.sleep(for: .seconds(15))
+        output.finish()
+    }
+    defer {
+        connection.cancel()
+        timeout.cancel()
+    }
+
+    var iterator = trades.makeAsyncIterator()
+    let first = try #require(await iterator.next())
+    let second = try #require(await iterator.next())
+    #expect(first.price > 0)
+    #expect(second.id > first.id)
+    #expect(second.time >= first.time)
+}
