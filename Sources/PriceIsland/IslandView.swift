@@ -2,16 +2,20 @@ import SwiftUI
 
 struct IslandView: View {
     let feed: QuoteFeed
+    let display: QuoteDisplay
     let expanded: Bool
     let toggleDetails: () -> Void
+    let togglePause: () -> Void
 
     private let surface = Color(red: 0.047, green: 0.055, blue: 0.071)
     private let muted = Color(red: 0.68, green: 0.72, blue: 0.77)
     private let gold = Color(red: 1, green: 0.73, blue: 0.31)
     private let green = Color(red: 0.36, green: 0.86, blue: 0.62)
 
-    private var isLive: Bool { feed.connection == .live }
-    private var priceText: String { feed.trade?.priceText() ?? "—" }
+    private var isLive: Bool { !display.isPaused && feed.connection == .live }
+    private var statusLabel: String { display.isPaused ? "已暂停" : feed.connection.label }
+    private var shownTrade: Trade? { display.trade(latest: feed.trade) }
+    private var priceText: String { shownTrade?.priceText() ?? "—" }
     private var priceColor: Color { isLive ? .white : muted }
 
     var body: some View {
@@ -26,7 +30,7 @@ struct IslandView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(expanded ? "收起行情" : "展开 BTCUSDT U 本位永续合约行情")
-            .accessibilityValue(expanded ? feed.connection.label : "\(priceText) USDT，\(feed.connection.label)")
+            .accessibilityValue(expanded ? statusLabel : "\(priceText) USDT，\(statusLabel)")
 
             if expanded {
                 Rectangle()
@@ -59,7 +63,7 @@ struct IslandView: View {
                 statusDot
                     .padding(.leading, 3)
             } else {
-                Text(feed.connection.label)
+                Text(statusLabel)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(muted)
                     .fixedSize()
@@ -85,7 +89,7 @@ struct IslandView: View {
             Spacer()
             HStack(spacing: 5) {
                 statusDot
-                Text(feed.connection.label)
+                Text(statusLabel)
                     .font(.system(size: 10, weight: .semibold))
             }
             .foregroundStyle(isLive ? green : muted)
@@ -104,7 +108,7 @@ struct IslandView: View {
 
     private var quoteDetails: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("最新成交价")
+            Text(display.isPaused ? "暂停时成交价" : "最新成交价")
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(muted)
             HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -117,17 +121,24 @@ struct IslandView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(gold)
             }
-            if let time = feed.trade?.time {
-                Text("成交时间 \(time.formatted(.dateTime.hour().minute().second()))")
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(muted)
-                    .padding(.top, 2)
+            HStack {
+                if let time = shownTrade?.time {
+                    Text("成交时间 \(time.formatted(.dateTime.hour().minute().second()))")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(muted)
+                }
+                Spacer()
+                Button(action: togglePause) {
+                    Label(display.actionTitle, systemImage: display.isPaused ? "play.fill" : "pause.fill")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.top, 9)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private func bitcoinMark(size: CGFloat) -> some View {

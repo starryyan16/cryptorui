@@ -19,6 +19,10 @@ xcrun --sdk iphoneos --show-sdk-path
 2. 打开同目录的 **PriceIsland.xcodeproj**。在两个 targets（PriceIslandPhone 和 PriceIslandWidget）的 **Signing & Capabilities** 中勾选 **Automatically manage signing**，并选择同一个 Team。若默认 Bundle ID 已被占用，在本目录创建 `Local.xcconfig`，写入 `PRICE_ISLAND_APP_ID = com.yourname.btcisland`，将示例换成自己的唯一标识；扩展会自动追加 `.widget`。
 3. 将 iPhone 连接到 Mac，按设备提示完成配对并启用开发者模式。选择 **PriceIslandPhone** scheme 和自己的 iPhone，点击运行。只想先看界面时，可选择带灵动岛的 iPhone 模拟器，模拟器运行无需开发签名。[Apple 真机运行指南](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
 
+## 暂停报价
+
+点「暂停显示」会保留屏幕上的成交价和成交时间，停止行情连接、刷新和自动重连。重新打开 App 后仍会保持暂停。点「恢复显示」后，App 会重新连接并等待最新成交。
+
 ## 前台与后台更新
 
 App 打开时通过 WebSocket 接收成交，默认模式下每约 2 秒把最新值更新到已开启的实时活动。切出 App 后，默认模式的报价会在成交 15 秒后显示「待更新」。如需锁屏或切换 App 后继续收到报价，可配置 APNs 广播频道和一台持续运行的推送主机。推送程序按约 60 秒采样，过期时间按成交时间计算，实际送达频率由 iOS 决定。[后台推送配置](Push/README.md)

@@ -15,13 +15,13 @@ enum PriceIslandApp {
 
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let feed = QuoteFeed()
-    private var feedTask: Task<Void, Never>?
+    private let quotes = DesktopQuoteSession()
     private var panel: NSPanel?
     private var hostingView: NSHostingView<IslandView>?
     private var statusItem: NSStatusItem?
     private var visibilityItem: NSMenuItem?
     private var detailsItem: NSMenuItem?
+    private var pauseItem: NSMenuItem?
     private var expanded = false
     private var visible = true
 
@@ -29,7 +29,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         setupMenu()
         setupPanel()
         placePanel()
-        feedTask = Task { await feed.follow() }
+        quotes.start()
     }
 
     func applicationDidChangeScreenParameters(_ notification: Notification) {
@@ -37,7 +37,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        feedTask?.cancel()
+        quotes.stop()
     }
 
     private func setupMenu() {
@@ -51,6 +51,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         visibility.target = self
         let details = menu.addItem(withTitle: "展开行情", action: #selector(toggleDetails), keyEquivalent: "")
         details.target = self
+        let pause = menu.addItem(withTitle: quotes.display.actionTitle, action: #selector(togglePause), keyEquivalent: "")
+        pause.target = self
         menu.addItem(.separator())
         let quit = menu.addItem(withTitle: "退出 BTC 灵动岛", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
@@ -59,6 +61,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
         visibilityItem = visibility
         detailsItem = details
+        pauseItem = pause
     }
 
     private func setupPanel() {
@@ -85,7 +88,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var islandView: IslandView {
-        IslandView(feed: feed, expanded: expanded) { [weak self] in self?.toggleDetails() }
+        IslandView(
+            feed: quotes.feed,
+            display: quotes.display,
+            expanded: expanded,
+            toggleDetails: { [weak self] in self?.toggleDetails() },
+            togglePause: { [weak self] in self?.togglePause() }
+        )
     }
 
     private func placePanel() {
@@ -104,6 +113,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         panel.setFrame(frame, display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    @objc private func togglePause() {
+        quotes.togglePause()
+        pauseItem?.title = quotes.display.actionTitle
+        hostingView?.rootView = islandView
     }
 
     @objc private func toggleVisibility() {

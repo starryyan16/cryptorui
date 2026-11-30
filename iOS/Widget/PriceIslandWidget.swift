@@ -41,9 +41,9 @@ struct PriceIslandWidget: Widget {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
-                Image(systemName: context.isStale ? "clock" : "bitcoinsign.circle.fill")
+                Image(systemName: statusIcon(context))
                     .foregroundStyle(gold)
-                    .accessibilityLabel(context.isStale ? "BTC 永续，待更新" : "BTC 永续")
+                    .accessibilityLabel("BTC 永续，\(statusText(context))")
             } compactTrailing: {
                 Text(context.state.formattedPrice())
                     .font(.caption2.bold()).monospacedDigit()
@@ -51,17 +51,29 @@ struct PriceIslandWidget: Widget {
                     .foregroundStyle(context.isStale ? Color.secondary : .white)
                     .accessibilityLabel("\(context.state.formattedPrice()) USDT")
             } minimal: {
-                Image(systemName: context.isStale ? "clock" : "bitcoinsign.circle.fill")
+                Image(systemName: statusIcon(context))
                     .foregroundStyle(gold)
-                    .accessibilityLabel("BTC 永续，\(context.state.formattedPrice()) USDT，\(context.isStale ? "待更新" : "最新成交")")
+                    .accessibilityLabel("BTC 永续，\(context.state.formattedPrice()) USDT，\(statusText(context))")
             }
             .keylineTint(gold)
         }
     }
 
+    private func statusIcon(_ context: ActivityViewContext<IslandAttributes>) -> String {
+        if context.attributes.isPaused { return "pause.fill" }
+        return context.isStale ? "clock" : "bitcoinsign.circle.fill"
+    }
+
+    private func statusText(_ context: ActivityViewContext<IslandAttributes>) -> String {
+        if context.attributes.isPaused { return "已暂停" }
+        return context.isStale ? "待更新" : "最新成交"
+    }
+
     private func quoteTime(_ context: ActivityViewContext<IslandAttributes>) -> some View {
         HStack(spacing: 6) {
-            if context.isStale { Label("待更新", systemImage: "clock").foregroundStyle(gold) }
+            if context.attributes.isPaused || context.isStale {
+                Label(statusText(context), systemImage: statusIcon(context)).foregroundStyle(gold)
+            }
             Text("成交于 \(context.state.date.formatted(date: .omitted, time: .standard))")
         }
         .font(.caption)

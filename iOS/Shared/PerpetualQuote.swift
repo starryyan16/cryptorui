@@ -22,3 +22,22 @@ struct PerpetualQuote: Codable, Hashable, Sendable {
         date <= now.addingTimeInterval(5) && now < staleDate(usesBroadcast: false)
     }
 }
+
+/// The presence of a saved pause also stops automatic updates before the first trade.
+struct DisplayPause: Codable, Equatable {
+    let quote: PerpetualQuote?
+    private static let key = "priceIsland.displayPause"
+
+    static func load(from defaults: UserDefaults = .standard) -> Self? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: data)
+    }
+
+    func save(to defaults: UserDefaults = .standard) {
+        defaults.set(try? JSONEncoder().encode(self), forKey: Self.key)
+    }
+
+    static func clear(from defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: key)
+    }
+}

@@ -15,6 +15,17 @@ enum QuoteStateChecks {
         let fields = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
         precondition(fields?["price"] as? String == "91317.1000")
         precondition(fields?["tradeTime"] as? Int64 == 1_700_000_000_123)
+        let suite = "price-island-pause-test-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        precondition(DisplayPause.load(from: defaults) == nil)
+        let frozen = DisplayPause(quote: state)
+        frozen.save(to: defaults)
+        precondition(DisplayPause.load(from: defaults)?.quote == state)
+        DisplayPause(quote: nil).save(to: defaults)
+        precondition(DisplayPause.load(from: defaults) == DisplayPause(quote: nil))
+        DisplayPause.clear(from: defaults)
+        precondition(DisplayPause.load(from: defaults) == nil)
         for invalid in ["", "-1", "0", "120xyz"] {
             precondition(PerpetualQuote(price: invalid, tradeTime: 1).formattedPrice() == "—")
         }
