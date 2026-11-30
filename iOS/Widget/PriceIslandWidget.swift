@@ -61,12 +61,14 @@ struct PriceIslandWidget: Widget {
 
     private func statusIcon(_ context: ActivityViewContext<IslandAttributes>) -> String {
         if context.attributes.isPaused { return "pause.fill" }
+        if context.state.problem != nil { return "exclamationmark.circle" }
         if context.state.date == nil { return "clock" }
         return context.isStale ? "clock" : "bitcoinsign.circle.fill"
     }
 
     private func statusText(_ context: ActivityViewContext<IslandAttributes>) -> String {
         if context.attributes.isPaused { return "已暂停" }
+        if let problem = context.state.problem { return problem }
         if context.state.date == nil { return context.isStale ? "暂未收到行情" : "连接中" }
         return context.isStale ? "待更新" : "最新成交"
     }

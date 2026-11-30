@@ -27,6 +27,7 @@ private struct ContractView: View {
 
     private var status: String {
         if island.pausedQuote != nil { return "已暂停" }
+        if quote.date == nil, let problem = island.lastQuote.problem { return problem }
         return feed.connection == .live && !quote.isRecent() ? "待更新" : feed.connection.label
     }
 
@@ -54,13 +55,22 @@ private struct ContractView: View {
         .preferredColorScheme(.dark)
         .task(id: phase) {
             if phase == .active { await island.reconcileOnOpen() }
-            if phase == .background { island.scheduleLocalRefresh() }
+            if phase == .background { island.enterBackground() }
         }
         .task(id: shouldStream) {
             guard shouldStream else { return }
             let session = QuoteFeed()
             feed = session
             await session.follow()
+        }
+        .onChange(of: feed.connection) { _, connection in
+            let session = feed
+            let first = quote
+            Task {
+                guard shouldStream, feed === session else { return }
+                if connection == .live { await island.update(first) }
+                if connection == .reconnecting { await island.streamDisconnected() }
+            }
         }
         .task(id: shouldStream) {
             guard shouldStream else { return }

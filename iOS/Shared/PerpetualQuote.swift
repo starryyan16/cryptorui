@@ -4,6 +4,7 @@ import Foundation
 struct PerpetualQuote: Codable, Hashable, Sendable {
     let price: String?
     let tradeTime: Int64?
+    var problem: String? = nil
     static let connecting = Self(price: nil, tradeTime: nil)
 
     var date: Date? {
@@ -21,6 +22,11 @@ struct PerpetualQuote: Codable, Hashable, Sendable {
     func formattedPrice(locale: Locale = .current) -> String {
         guard let value = decimalPrice else { return "—" }
         return value.formatted(.number.precision(.fractionLength(2)).locale(locale))
+    }
+
+    func supersedes(_ prior: Self) -> Bool {
+        if let tradeTime { return tradeTime > (prior.tradeTime ?? 0) }
+        return prior.date == nil && problem != nil && problem != prior.problem
     }
 
     func staleDate(usesBroadcast: Bool, now: Date = .now) -> Date {
@@ -52,9 +58,8 @@ extension PerpetualQuote {
         let url = URL(string: "https://fapi.binance.com/fapi/v1/trades?symbol=BTCUSDT&limit=1")!
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw URLError(.badServerResponse)
-        }
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard http.statusCode == 200 else { throw QuoteFetchError.http(http.statusCode) }
         return try decodeLatestTrade(data)
     }
 
@@ -66,9 +71,8 @@ extension PerpetualQuote {
         let trades = try JSONDecoder().decode([RecentTrade].self, from: data)
         guard let trade = trades.last else { throw URLError(.cannotParseResponse) }
         let quote = Self(price: trade.price, tradeTime: trade.time)
-        guard quote.decimalPrice != nil, quote.isRecent(at: now) else {
-            throw URLError(.cannotParseResponse)
-        }
+        guard quote.decimalPrice != nil, let date = quote.date else { throw URLError(.cannotParseResponse) }
+        guard quote.isRecent(at: now) else { throw QuoteFetchError.tradeAge(now.timeIntervalSince(date)) }
         return quote
     }
 }
@@ -91,4 +95,67 @@ extension ActivitySession {
         await publish(quote)
         return !Task.isCancelled
     }
+}
+
+enum QuoteFetchError: Error {
+    case http(Int)
+    case tradeAge(TimeInterval)
+}
+
+struct QuoteRefreshDiagnostic {
+    let outcome: String
+    var httpStatus: Int?
+    var urlError: Int?
+    var ageSeconds: Double?
+
+    init(_ outcome: String, ageSeconds: Double? = nil) {
+        self.outcome = outcome
+        self.ageSeconds = ageSeconds
+    }
+
+    init(error: any Error) {
+        switch error {
+        case QuoteFetchError.http(let status):
+            outcome = "http_error"
+            httpStatus = status
+        case QuoteFetchError.tradeAge(let age):
+            outcome = "trade_time_out_of_range"
+            ageSeconds = age
+        case let error as URLError:
+            outcome = "url_error"
+            urlError = error.code.rawValue
+        default:
+            outcome = "invalid_response"
+        }
+    }
+
+    var problemLabel: String {
+        switch outcome {
+        case "http_error": return "行情服务不可用"
+        case "trade_time_out_of_range": return "成交时间异常"
+        case "url_error": return "行情连接失败"
+        default: return "行情更新失败"
+        }
+    }
+
+    func record(source: String, defaults: UserDefaults = .standard) {
+        var fields: [String: Any] = ["time": Date.now.timeIntervalSince1970, "source": source, "outcome": outcome]
+        fields["httpStatus"] = httpStatus
+        fields["urlError"] = urlError
+        fields["ageSeconds"] = ageSeconds
+        defaults.set(fields, forKey: "priceIsland.lastQuoteRefresh")
+    }
+}
+
+/// A failed or empty activity is retried once when the app returns from the background.
+struct OpeningQuoteAttempts {
+    private var attemptedID: String?
+
+    mutating func begin(id: String) -> Bool {
+        guard attemptedID != id else { return false }
+        attemptedID = id
+        return true
+    }
+
+    mutating func enterBackground() { attemptedID = nil }
 }

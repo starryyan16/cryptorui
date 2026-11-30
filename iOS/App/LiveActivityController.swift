@@ -18,6 +18,7 @@ final class LiveActivityController {
     private(set) var message: String?
     private(set) var refreshNotice: String?
     private var activityID: String?
+    @ObservationIgnored private var attempts = OpeningQuoteAttempts()
     @ObservationIgnored private var openingFetch: Task<Void, Never>?
     @ObservationIgnored private var openingLease = UIBackgroundTaskIdentifier.invalid
 
@@ -35,6 +36,7 @@ final class LiveActivityController {
         if let activity = candidates.first(where: { $0.id == keepID }) {
             restore(activity)
             isOn = true
+            retryPlaceholderOnOpen(activity)
             scheduleLocalRefresh()
         } else if activityID != nil {
             clearSession()
@@ -52,6 +54,7 @@ final class LiveActivityController {
         if let id = ActivitySession.restoredID(in: existing.map(\.id)),
            let restored = existing.first(where: { $0.id == id }) {
             restore(restored)
+            retryPlaceholderOnOpen(restored)
             scheduleLocalRefresh()
             return
         }
@@ -63,6 +66,16 @@ final class LiveActivityController {
         usesBroadcast = activity.attributes.usesBroadcast
         lastQuote = activity.content.state
         pausedQuote = activity.attributes.isPaused ? lastQuote : nil
+    }
+
+    private func retryPlaceholderOnOpen(_ activity: QuoteActivity) {
+        guard !activity.attributes.isPaused, activity.content.state.date == nil else { return }
+        fetchOpeningQuote(id: activity.id, source: "restore")
+    }
+
+    func enterBackground() {
+        attempts.enterBackground()
+        scheduleLocalRefresh()
     }
 
     private func request(_ quote: PerpetualQuote, paused: Bool) {
@@ -81,24 +94,36 @@ final class LiveActivityController {
             restore(activity)
             ActivitySession.store(activity.id)
             scheduleLocalRefresh()
-            if !paused && !quote.isRecent() { fetchOpeningQuote(id: activity.id) }
+            if !paused && !quote.isRecent() { fetchOpeningQuote(id: activity.id, source: "opening") }
         } catch {
             message = "无法显示系统实时活动。\(error.localizedDescription)"
         }
     }
 
     // Allow the first, bounded request to finish if the user immediately locks the phone.
-    private func fetchOpeningQuote(id: String) {
-        finishOpeningFetch()
+    private func fetchOpeningQuote(id: String, source: String) {
+        guard openingFetch == nil, attempts.begin(id: id) else { return }
+        QuoteRefreshDiagnostic("started").record(source: source)
         openingLease = UIApplication.shared.beginBackgroundTask(withName: "Opening BTCUSDT quote") { [weak self] in
             guard self?.activityID == id else { return }
+            QuoteRefreshDiagnostic("expired").record(source: source)
             self?.finishOpeningFetch()
         }
         openingFetch = Task {
             defer { if activityID == id { finishOpeningFetch() } }
-            _ = try? await ActivitySession.refresh(id: id, currentID: { self.activityID },
-                fetch: { try await PerpetualQuote.latestFuturesTrade() },
-                publish: { quote in await self.update(quote) })
+            do {
+                let quote = try await PerpetualQuote.latestFuturesTrade()
+                guard !Task.isCancelled, activityID == id, pausedQuote == nil else { return }
+                await update(quote, source: source)
+            } catch {
+                guard !Task.isCancelled, activityID == id, pausedQuote == nil else { return }
+                let diagnostic = QuoteRefreshDiagnostic(error: error)
+                diagnostic.record(source: source)
+                // A working socket may already have supplied the opening price.
+                guard lastQuote.date == nil else { return }
+                lastQuote.problem = diagnostic.problemLabel
+                await Self.updateActivity(id: id, with: lastQuote)
+            }
         }
     }
 
@@ -153,12 +178,30 @@ final class LiveActivityController {
         }
     }
 
-    func update(_ quote: PerpetualQuote) async {
-        guard isOn, pausedQuote == nil, quote.isRecent(),
-              (quote.tradeTime ?? 0) > (lastQuote.tradeTime ?? 0) else { return }
-        lastQuote = quote
+    func update(_ quote: PerpetualQuote, source: String = "stream") async {
+        guard isOn, pausedQuote == nil, let date = quote.date else { return }
+        let age = Date().timeIntervalSince(date)
+        guard quote.isRecent() else {
+            if lastQuote.date == nil, lastQuote.problem != "成交时间异常", let activityID {
+                lastQuote.problem = "成交时间异常"
+                QuoteRefreshDiagnostic("trade_time_out_of_range", ageSeconds: age).record(source: source)
+                await Self.updateActivity(id: activityID, with: lastQuote)
+            }
+            return
+        }
+        if (quote.tradeTime ?? 0) >= (lastQuote.tradeTime ?? 0) { lastQuote = quote }
         guard let activityID else { return }
-        await Self.updateActivity(id: activityID, with: quote)
+        let outcome = await Self.updateActivity(id: activityID, with: lastQuote)
+        if !Task.isCancelled, self.activityID == activityID {
+            QuoteRefreshDiagnostic(outcome, ageSeconds: age).record(source: source)
+        }
+    }
+
+    func streamDisconnected() async {
+        guard isOn, pausedQuote == nil, lastQuote.date == nil, lastQuote.problem == nil, let activityID else { return }
+        lastQuote.problem = "行情连接失败"
+        QuoteRefreshDiagnostic("socket_reconnecting").record(source: "stream")
+        await Self.updateActivity(id: activityID, with: lastQuote)
     }
 
     func close() async {
@@ -182,12 +225,22 @@ final class LiveActivityController {
         isOn = false
     }
 
-    fileprivate nonisolated static func updateActivity(id: String, with quote: PerpetualQuote) async {
-        guard ActivitySession.restoredID(in: [id]) == id, !Task.isCancelled,
-              let activity = QuoteActivity.activities.first(where: { $0.id == id }),
-              !activity.attributes.isPaused, (quote.tradeTime ?? 0) > (activity.content.state.tradeTime ?? 0) else { return }
-        let deadline = quote.staleDate(usesBroadcast: activity.attributes.usesBroadcast)
-        await activity.update(ActivityContent(state: quote, staleDate: deadline))
+    @discardableResult
+    fileprivate nonisolated static func updateActivity(id: String, with quote: PerpetualQuote) async -> String {
+        // A newly returned activity can briefly be absent from the global activity list.
+        for attempt in 0..<6 {
+            guard ActivitySession.restoredID(in: [id]) == id, !Task.isCancelled else { return "cancelled" }
+            if let activity = QuoteActivity.activities.first(where: { $0.id == id }) {
+                guard !activity.attributes.isPaused else { return "paused" }
+                let prior = activity.content.state
+                guard quote.supersedes(prior) else { return "already_current" }
+                let deadline = quote.staleDate(usesBroadcast: activity.attributes.usesBroadcast)
+                await activity.update(ActivityContent(state: quote, staleDate: deadline))
+                return "submitted"
+            }
+            if attempt < 5 { try? await Task.sleep(for: .milliseconds(250)) }
+        }
+        return "activity_not_listed"
     }
 
     private nonisolated static func endActivities(ids: [String]) async {
@@ -249,10 +302,18 @@ private enum BackgroundQuoteRefresh {
                     id: id, currentID: localActivityID,
                     fetch: { try await PerpetualQuote.latestFuturesTrade() },
                     publish: { quote in
-                        await LiveActivityController.updateActivity(id: id, with: quote)
+                        let outcome = await LiveActivityController.updateActivity(id: id, with: quote)
+                        QuoteRefreshDiagnostic(outcome, ageSeconds: quote.date.map { Date().timeIntervalSince($0) }).record(source: "background")
                     }
                 )
             } catch {
+                if !Task.isCancelled, localActivityID() == id {
+                    let diagnostic = QuoteRefreshDiagnostic(error: error)
+                    diagnostic.record(source: "background")
+                    var placeholder = PerpetualQuote.connecting
+                    placeholder.problem = diagnostic.problemLabel
+                    await LiveActivityController.updateActivity(id: id, with: placeholder)
+                }
                 success = false
             }
             task.setTaskCompleted(success: success)

@@ -26,7 +26,30 @@ enum QuoteStateChecks {
         precondition(ActivitySession.restoredID(in: ["foreign-activity"], defaults: defaults) == nil)
         ActivitySession.store(nil, defaults: defaults)
         precondition(ActivitySession.restoredID(in: ["new-session"], defaults: defaults) == nil)
+        var attempts = OpeningQuoteAttempts()
+        precondition(attempts.begin(id: "first"))
+        precondition(!attempts.begin(id: "first"))
+        attempts.enterBackground()
+        precondition(attempts.begin(id: "first"))
+        precondition(attempts.begin(id: "new-session"))
+        let refused = QuoteRefreshDiagnostic(error: QuoteFetchError.http(451))
+        refused.record(source: "opening", defaults: defaults)
+        let fieldsAfterError = defaults.dictionary(forKey: "priceIsland.lastQuoteRefresh")!
+        precondition(fieldsAfterError["httpStatus"] as? Int == 451)
+        precondition(Set(fieldsAfterError.keys) == ["time", "source", "outcome", "httpStatus"])
+        let clockError = QuoteRefreshDiagnostic(error: QuoteFetchError.tradeAge(-12))
+        clockError.record(source: "restore", defaults: defaults)
+        let latestDiagnostic = defaults.dictionary(forKey: "priceIsland.lastQuoteRefresh")!
+        precondition(latestDiagnostic["ageSeconds"] as? Double == -12 && latestDiagnostic["httpStatus"] == nil)
+        precondition(QuoteRefreshDiagnostic(error: URLError(.timedOut)).urlError == URLError.timedOut.rawValue)
         let initial = PerpetualQuote.connecting
+        var unavailable = initial
+        unavailable.problem = refused.problemLabel
+        precondition(unavailable.supersedes(initial))
+        precondition(!unavailable.supersedes(state))
+        precondition(!unavailable.supersedes(unavailable))
+        precondition(state.supersedes(unavailable))
+        precondition(!initial.supersedes(state))
         precondition(initial.date == nil && initial.formattedPrice() == "—")
         precondition(!initial.isRecent(at: date))
         precondition(initial.staleDate(usesBroadcast: false, now: date) == date.addingTimeInterval(15))
