@@ -53,6 +53,7 @@ struct IslandView: View {
 
     @Environment(\.colorScheme) private var systemScheme
     @GestureState private var dragging = false
+    @State private var candleHistory = CandleHistory()
 
     private var scheme: ColorScheme { preferences.options.appearance.colorScheme ?? systemScheme }
     private var colors: IslandColors { IslandColors(scheme: scheme) }
@@ -165,7 +166,12 @@ struct IslandView: View {
             .background(colors.surface.opacity(0.86), in: RoundedRectangle(cornerRadius: 13))
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(colors.line).allowsHitTesting(false) }
 
-            if preferences.options.showsChart { trend }
+            if preferences.options.showsChart {
+                MarketHistoryChart(instrument: instrument, active: !display.isPaused, history: candleHistory) {
+                    trend
+                }
+                .padding(.horizontal, 3)
+            }
             if instrument.market != .spot {
                 ContractMetricsView(instrument: instrument, active: !display.isPaused)
                     .id(instrument.id)
@@ -216,13 +222,13 @@ struct IslandView: View {
             }
             if points.count > 1 {
                 PriceTrace(samples: points, tint: colors.teal, grid: colors.line)
-                    .frame(height: 37)
+                    .frame(height: 65)
                     .accessibilityLabel("近一分钟采样价格走势")
             } else {
                 Text("等待更多成交")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 37, maxHeight: 37)
+                    .frame(maxWidth: .infinity, minHeight: 65, maxHeight: 65)
             }
             HStack {
                 Text("低 \(instrument.format(values.min()))")
@@ -233,7 +239,6 @@ struct IslandView: View {
             .font(.system(size: 10))
             .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 3)
     }
 
     private var dragHandle: some View {

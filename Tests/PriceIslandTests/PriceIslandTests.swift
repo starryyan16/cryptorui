@@ -166,7 +166,7 @@ func centersBelowTheMenuBarAndCameraHousing(expanded: Bool) {
     #expect(notched.maxY == 981)
     #expect(external.midX == screen.midX)
     #expect(external.maxY == 984)
-    #expect(notched.height == (expanded ? 270 : 42))
+    #expect(notched.height == (expanded ? 330 : 42))
 }
 
 @Test(arguments: [true, false])

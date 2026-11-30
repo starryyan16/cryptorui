@@ -15,6 +15,7 @@ private struct ContractView: View {
     @State private var feed = QuoteFeed()
     @State private var island = LiveActivityController()
     @State private var choosingMarket = false
+    @State private var candleHistory = CandleHistory()
 
     private var streamingInstrument: MarketInstrument? {
         phase == .active && island.isOn && island.pausedQuote == nil && !island.isReplacing ? island.instrument : nil
@@ -145,6 +146,11 @@ private struct ContractView: View {
                     }
                     .padding(20)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                    MarketHistoryChart(instrument: island.instrument, active: streamingInstrument != nil, history: candleHistory)
+                        .id(island.instrument.id)
+                        .tint(gold)
+                        .padding(20)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
                     if island.instrument.market != .spot {
                         ContractMetricsView(instrument: island.instrument, active: streamingInstrument != nil)
                             .id(island.instrument.id)

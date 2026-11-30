@@ -29,10 +29,11 @@ enum BinanceMarket: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    func url(_ resource: String, symbol: String? = nil, limit: Int? = nil) -> URL {
+    func url(_ resource: String, symbol: String? = nil, interval: String? = nil, limit: Int? = nil) -> URL {
         var components = URLComponents(string: restBase + resource)!
         var query: [URLQueryItem] = []
         if let symbol { query.append(URLQueryItem(name: "symbol", value: symbol)) }
+        if let interval { query.append(URLQueryItem(name: "interval", value: interval)) }
         if let limit { query.append(URLQueryItem(name: "limit", value: String(limit))) }
         if !query.isEmpty { components.queryItems = query }
         return components.url!

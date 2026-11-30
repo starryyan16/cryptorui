@@ -4,7 +4,7 @@ enum IslandLayout {
     static func frame(expanded: Bool, screen: CGRect, visible: CGRect, topInset: CGFloat,
                       anchor: CGPoint? = nil, showsChart: Bool = true, showsContractMetrics: Bool = false) -> CGRect {
         let width = min(CGFloat(expanded ? 372 : 286), visible.width)
-        let expandedHeight: CGFloat = (showsChart ? 270 : 190) + (showsContractMetrics ? 60 : 0)
+        let expandedHeight: CGFloat = (showsChart ? 330 : 190) + (showsContractMetrics ? 60 : 0)
         let height = min(expanded ? expandedHeight : 42, visible.height)
         let availableTop = min(screen.maxY - topInset, visible.maxY)
         let x = (anchor?.x ?? screen.midX) - width / 2

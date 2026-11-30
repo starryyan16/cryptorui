@@ -140,7 +140,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             feed: quotes.feed,
             display: quotes.display,
             preferences: preferences,
-            expanded: expanded,
+            expanded: expanded && visible,
             pinned: expansion.pinned,
             toggleDetails: { [weak self] in self?.toggleDetails() },
             togglePause: { [weak self] in self?.togglePause() },
@@ -217,6 +217,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             updateExpansion()
         }
         visibilityItem?.title = visible ? "隐藏灵动岛" : "显示灵动岛"
+        hostingView?.rootView = islandView
         placePanel()
         if visible { pointerChanged() }
     }

@@ -110,7 +110,7 @@ struct IslandSettingsView: View {
             group {
                 Toggle("鼠标悬停时展开", isOn: $preferences.options.expandsOnHover)
                 Divider()
-                Toggle("显示近一分钟走势", isOn: $preferences.options.showsChart)
+                Toggle("显示行情图表", isOn: $preferences.options.showsChart)
             }
         case .general:
             group {

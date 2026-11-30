@@ -1,0 +1,94 @@
+import Foundation
+import Testing
+@testable import PriceIsland
+
+@Test func decodesKlinesInExchangeOrderWithExactPrices() throws {
+    let json = """
+    [
+      [1700000100000, "0.00000109", "0.00000112", "0.00000101", "0.00000105", "89", 1700000999999, "0.000096", 2, "30", "0", "0"],
+      [1700001000000, "0.00000105", "0.00000105", "0.00000105", "0.00000105", "0", 1700001899999, "0", 0, "0", "0", "0"]
+    ]
+    """
+    let bars = try MarketCandle.decode(Data(json.utf8))
+    #expect(bars.count == 2)
+    let first = try #require(bars.first)
+    #expect(first.openTime == Date(timeIntervalSince1970: 1_700_000_100))
+    #expect(first.open == Decimal(string: "0.00000109"))
+    #expect(first.high == Decimal(string: "0.00000112"))
+    #expect(first.low == Decimal(string: "0.00000101"))
+    #expect(first.close == Decimal(string: "0.00000105"))
+    #expect(try MarketCandle.decode(Data("[]".utf8)).isEmpty)
+}
+
+@Test(arguments: [
+    #"[[900000,"1","2","0.5"]]"#,
+    #"[[900000,"1","2","0.5","1bad"]]"#,
+    #"[[900000,"1","2","0","1"]]"#,
+    #"[[900000,"1","2","1.5","2"]]"#,
+    #"[[900000,"1","2","1","3"]]"#,
+    #"[[0,"1","1","1","1"]]"#,
+    #"[[900000,"1","1","1","1"],[900000,"1","1","1","1"]]"#,
+    #"[[1800000,"1","1","1","1"],[900000,"1","1","1","1"]]"#
+])
+func rejectsDamagedKlines(_ json: String) {
+    #expect(throws: (any Error).self) { try MarketCandle.decode(Data(json.utf8)) }
+}
+
+private let instruments = [
+    MarketInstrument.initial,
+    MarketInstrument(market: .spot, symbol: "ETHUSDT", base: "ETH", quote: "USDT",
+                     perpetual: false, delivery: nil, precision: 2),
+    MarketInstrument(market: .coinFutures, symbol: "BTCUSD_PERP", base: "BTC", quote: "USD",
+                     perpetual: true, delivery: nil, precision: 1)
+]
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["PRICE_ISLAND_LIVE_TEST"] == "1"),
+      arguments: instruments, ChartInterval.allCases)
+func loadsExchangeKlinesForSelectedMarketAndInterval(instrument: MarketInstrument, interval: ChartInterval) async throws {
+    let bars = try await MarketCandle.fetch(for: instrument, interval: interval)
+    #expect(bars.count == 36)
+    for (previous, next) in zip(bars, bars.dropFirst()) {
+        #expect(next.openTime.timeIntervalSince(previous.openTime) == interval.seconds)
+    }
+}
+
+@Test @MainActor func isolatesChartHistoryByIntervalAndMarket() async {
+    let history = CandleHistory()
+    let btc = instruments[0]
+    let eth = instruments[1]
+    let quarter = MarketCandle(openTime: .now, open: 9, high: 12, low: 8, close: 10)
+    let hour = MarketCandle(openTime: .now, open: 7, high: 13, low: 6, close: 10)
+    await history.load(for: btc, interval: .fifteenMinutes) { _, _ in [quarter] }
+    #expect(history.snapshot(for: btc, interval: .oneHour).candles.isEmpty)
+    await history.load(for: btc, interval: .oneHour) { _, _ in [hour] }
+    await history.load(for: btc, interval: .fifteenMinutes) { _, _ in
+        Issue.record("Switching back to a fresh interval should reuse its candles")
+        return []
+    }
+    #expect(history.snapshot(for: btc, interval: .fifteenMinutes).candles == [quarter])
+    #expect(history.snapshot(for: btc, interval: .oneHour).candles == [hour])
+    #expect(history.snapshot(for: eth, interval: .oneHour).candles.isEmpty)
+    await history.load(for: eth, interval: .oneHour) { _, _ in throw URLError(.timedOut) }
+    #expect(history.snapshot(for: eth, interval: .oneHour).failed)
+    #expect(history.snapshot(for: btc, interval: .oneHour).candles.isEmpty)
+    await history.load(for: eth, interval: .oneHour) { _, _ in [quarter] }
+    #expect(!history.snapshot(for: eth, interval: .oneHour).failed)
+}
+
+@Test @MainActor func ignoresCandleResponseAfterChartCloses() async {
+    let history = CandleHistory()
+    let (events, started) = AsyncStream.makeStream(of: Bool.self)
+    let task = Task {
+        await history.load(for: .initial, interval: .oneHour) { _, _ in
+            started.yield(true)
+            try? await Task.sleep(for: .seconds(10))
+            return [MarketCandle(openTime: .now, open: 9, high: 12, low: 8, close: 10)]
+        }
+    }
+    var iterator = events.makeAsyncIterator()
+    _ = await iterator.next()
+    task.cancel()
+    await task.value
+    let snapshot = history.snapshot(for: .initial, interval: .oneHour)
+    #expect(snapshot.candles.isEmpty && snapshot.fetched == nil && !snapshot.failed)
+}
