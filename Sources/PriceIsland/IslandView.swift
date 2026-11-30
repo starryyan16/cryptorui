@@ -7,6 +7,9 @@ struct IslandView: View {
     let toggleDetails: () -> Void
     let togglePause: () -> Void
     let close: () -> Void
+    let move: (CGSize) -> Void
+    let finishMove: () -> Void
+    @GestureState private var dragging = false
 
     private let surface = Color(red: 0.047, green: 0.055, blue: 0.071)
     private let muted = Color(red: 0.68, green: 0.72, blue: 0.77)
@@ -22,16 +25,33 @@ struct IslandView: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: expanded ? 22 : 18, style: .continuous)
         VStack(spacing: 0) {
-            Button(action: toggleDetails) {
-                if expanded {
-                    expandedHeader
-                } else {
-                    compactHeader
+            HStack(spacing: 0) {
+                Button(action: toggleDetails) {
+                    if expanded {
+                        expandedHeader
+                    } else {
+                        compactHeader
+                    }
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(expanded ? "收起行情" : "展开 BTCUSDT U 本位永续合约行情")
+                .accessibilityValue(expanded ? statusLabel : "\(priceText) USDT，\(statusLabel)")
+
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(muted)
+                    .frame(width: 24, height: expanded ? 49 : 36)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 3)
+                        .updating($dragging) { _, active, _ in active = true }
+                        .onChanged { move($0.translation) })
+                    .onChange(of: dragging) { _, active in
+                        if !active { finishMove() }
+                    }
+                    .help("拖动可移动灵动岛")
+                    .accessibilityLabel("拖动可移动灵动岛")
+                    .padding(.trailing, 3)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(expanded ? "收起行情" : "展开 BTCUSDT U 本位永续合约行情")
-            .accessibilityValue(expanded ? statusLabel : "\(priceText) USDT，\(statusLabel)")
 
             if expanded {
                 Rectangle()
@@ -54,6 +74,7 @@ struct IslandView: View {
             bitcoinMark(size: 20)
             Text("BTCUSDT 永续")
                 .font(.system(size: 11, weight: .semibold))
+                .fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 4)
             Text(priceText)
                 .font(.system(size: 14, weight: .semibold, design: .monospaced))
@@ -71,7 +92,7 @@ struct IslandView: View {
             }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
         .frame(height: 36)
         .contentShape(Rectangle())
     }
@@ -102,7 +123,7 @@ struct IslandView: View {
                 .foregroundStyle(muted)
                 .accessibilityHidden(true)
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, 16)
         .frame(height: 49)
         .contentShape(Rectangle())
     }

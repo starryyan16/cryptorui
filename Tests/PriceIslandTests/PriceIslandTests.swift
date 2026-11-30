@@ -110,6 +110,33 @@ func centersBelowTheMenuBarAndCameraHousing(expanded: Bool) {
     #expect(notched.height == (expanded ? 143 : 36))
 }
 
+@Test(arguments: [true, false])
+func keepsDraggedPositionAcrossPanelSizes(expanded: Bool) {
+    let screen = CGRect(x: -1_280, y: 200, width: 1_280, height: 832)
+    let visible = CGRect(x: -1_280, y: 260, width: 1_280, height: 730)
+    let anchor = CGPoint(x: -850, y: 610)
+    let frame = IslandLayout.frame(expanded: expanded, screen: screen, visible: visible,
+                                   topInset: 45, anchor: anchor)
+
+    #expect(frame.midX == anchor.x)
+    #expect(frame.maxY == anchor.y)
+    #expect(visible.contains(frame))
+}
+
+@Test func bringsAnExpandedPanelInsideTheScreenAtTheEdges() {
+    let screen = CGRect(x: -1_280, y: 200, width: 1_280, height: 832)
+    let visible = CGRect(x: -1_280, y: 260, width: 1_280, height: 730)
+    let bottomLeft = IslandLayout.frame(expanded: true, screen: screen, visible: visible,
+                                        topInset: 45, anchor: CGPoint(x: -1_240, y: 300))
+    let topRight = IslandLayout.frame(expanded: true, screen: screen, visible: visible,
+                                       topInset: 45, anchor: CGPoint(x: -10, y: 1_000))
+
+    #expect(bottomLeft.minX == visible.minX)
+    #expect(bottomLeft.minY == visible.minY)
+    #expect(topRight.maxX == visible.maxX)
+    #expect(topRight.maxY == screen.maxY - 45)
+}
+
 @Test(.enabled(if: ProcessInfo.processInfo.environment["PRICE_ISLAND_LIVE_TEST"] == "1"))
 @MainActor func receivesLiveTradesFromBinance() async throws {
     let (trades, output) = AsyncStream.makeStream(of: Trade.self, bufferingPolicy: .bufferingNewest(1))

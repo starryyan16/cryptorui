@@ -25,6 +25,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var pauseItem: NSMenuItem?
     private var expanded = false
     private var visible = true
+    private let placementKey = "PriceIsland.panelAnchor"
+    private var dragOffset: NSPoint?
+
+    private var savedAnchor: NSPoint? {
+        guard let values = UserDefaults.standard.array(forKey: placementKey) as? [Double],
+              values.count == 2, values.allSatisfy(\.isFinite) else { return nil }
+        return NSPoint(x: values[0], y: values[1])
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         showLauncher()
@@ -152,14 +160,44 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             expanded: expanded,
             toggleDetails: { [weak self] in self?.toggleDetails() },
             togglePause: { [weak self] in self?.togglePause() },
-            close: { [weak self] in self?.quit() }
+            close: { [weak self] in self?.quit() },
+            move: { [weak self] in self?.movePanel(translation: $0) },
+            finishMove: { [weak self] in self?.finishMovingPanel() }
         )
     }
 
+    private func movePanel(translation: CGSize) {
+        guard let panel else { return }
+        let mouse = NSEvent.mouseLocation
+        let offset = dragOffset ?? NSPoint(
+            x: mouse.x - translation.width - panel.frame.minX,
+            y: mouse.y + translation.height - panel.frame.minY
+        )
+        dragOffset = offset
+        // Screen coordinates stay stable while the SwiftUI view moves with the window.
+        panel.setFrameOrigin(NSPoint(x: mouse.x - offset.x, y: mouse.y - offset.y))
+    }
+
+    private func finishMovingPanel() {
+        guard dragOffset != nil, let panel else { return }
+        dragOffset = nil
+        let anchor = NSPoint(x: panel.frame.midX, y: panel.frame.maxY)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(anchor) })
+                ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+                ?? panel.screen else { return }
+        let bounds = screen.visibleFrame
+        let x = max(bounds.minX, min(anchor.x, bounds.maxX - 1))
+        let y = max(bounds.minY, min(anchor.y, bounds.maxY - 1))
+        UserDefaults.standard.set([Double(x), Double(y)], forKey: placementKey)
+        placePanel()
+    }
+
     private func placePanel() {
-        guard visible, let panel,
-              let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 })
-                ?? NSScreen.screens.first else {
+        let anchor = savedAnchor
+        let screens = NSScreen.screens
+        let savedScreen = anchor.flatMap { point in screens.first { $0.frame.contains(point) } }
+        guard visible, let panel, let screen = savedScreen
+                ?? screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? screens.first else {
             panel?.orderOut(nil)
             return
         }
@@ -168,7 +206,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             expanded: expanded,
             screen: screen.frame,
             visible: screen.visibleFrame,
-            topInset: screen.safeAreaInsets.top
+            topInset: screen.safeAreaInsets.top,
+            anchor: savedScreen == nil ? nil : anchor
         )
         panel.setFrame(frame, display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }
