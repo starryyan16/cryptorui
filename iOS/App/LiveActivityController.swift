@@ -212,8 +212,9 @@ final class LiveActivityController {
     }
 
     func scheduleLocalRefresh() {
-        guard isOn, activityID != nil,
-              ActivitySession.permitsLocalRefresh(paused: pausedQuote != nil, broadcasts: usesBroadcast) else { return }
+        guard isOn, activityID != nil, pausedQuote == nil else { return }
+        guard ActivitySession.permitsLocalRefresh(paused: false, broadcasts: usesBroadcast)
+                || !PriceAlerts.shared.armedInstruments.isEmpty else { return }
         guard UIApplication.shared.backgroundRefreshStatus == .available else {
             refreshNotice = "后台 App 刷新当前不可用。可检查 iPhone 的后台 App 刷新设置和低电量模式。"
             return
@@ -305,6 +306,7 @@ final class LiveActivityController {
 final class PhoneAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        PriceAlertNotifications.register()
         BackgroundQuoteRefresh.register()
         return true
     }
@@ -331,39 +333,51 @@ private enum BackgroundQuoteRefresh {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
     }
 
-    private static func localActivity() -> Activity<IslandAttributes>? {
+    private static func activeActivity() -> Activity<IslandAttributes>? {
         let eligible = Activity<IslandAttributes>.activities.filter {
-            ActivitySession.permitsLocalRefresh(paused: $0.attributes.isPaused, broadcasts: $0.attributes.usesBroadcast)
-                && ($0.activityState == .active || $0.activityState == .stale)
+            !$0.attributes.isPaused && ($0.activityState == .active || $0.activityState == .stale)
         }
         let id = ActivitySession.restoredID(in: eligible.map(\.id))
         return eligible.first { $0.id == id }
     }
 
     private static func handle(_ task: BGTask) {
-        guard let activity = localActivity() else {
+        guard let activity = activeActivity() else {
             task.setTaskCompleted(success: true)
             return
         }
         let id = activity.id
         let instrument = activity.attributes.marketInstrument
+        let updatesActivity = ActivitySession.permitsLocalRefresh(paused: activity.attributes.isPaused,
+                                                                  broadcasts: activity.attributes.usesBroadcast)
         // Each BGAppRefreshTaskRequest is one-shot. iOS chooses when the next one runs.
-        try? schedule()
+        if updatesActivity || !PriceAlerts.shared.armedInstruments.isEmpty { try? schedule() }
         let operation = Task { @MainActor in
+            async let alertsChecked: Void = checkPriceAlerts(
+                activityID: id, excluding: updatesActivity ? instrument.id : nil
+            )
+            guard updatesActivity else {
+                await alertsChecked
+                task.setTaskCompleted(success: !Task.isCancelled)
+                return
+            }
             let success: Bool
             do {
                 success = try await ActivitySession.refresh(
-                    id: id, currentID: { localActivity()?.id },
+                    id: id, currentID: { activeActivity()?.id },
                     allowOlder: true,
                     fetch: { try await PerpetualQuote.latestTrade(for: instrument, allowOlder: true) },
                     publish: { quote in
+                        if quote.isRecent(), let price = quote.decimalPrice {
+                            PriceAlerts.shared.observe(price, for: instrument, tradedAt: quote.deviceTradeDate)
+                        }
                         let outcome = await LiveActivityController.updateActivity(id: id, with: quote)
                         QuoteRefreshDiagnostic(outcome, ageSeconds: quote.deviceTradeDate.map { Date().timeIntervalSince($0) },
                                                clockOffsetSeconds: quote.exchangeClock?.offset).record(source: "background")
                     }
                 )
             } catch {
-                if !Task.isCancelled, localActivity()?.id == id {
+                if !Task.isCancelled, activeActivity()?.id == id {
                     let diagnostic = QuoteRefreshDiagnostic(error: error)
                     diagnostic.record(source: "background")
                     var placeholder = PerpetualQuote.connecting
@@ -372,9 +386,31 @@ private enum BackgroundQuoteRefresh {
                 }
                 success = false
             }
-            task.setTaskCompleted(success: success)
+            await alertsChecked
+            task.setTaskCompleted(success: success && !Task.isCancelled)
         }
         work = operation
         task.expirationHandler = { operation.cancel() }
+    }
+
+    private static func checkPriceAlerts(activityID: String, excluding instrumentID: String?) async {
+        let instruments = PriceAlerts.shared.armedInstruments.filter { $0.id != instrumentID }
+        await withTaskGroup(of: (MarketInstrument, PerpetualQuote)?.self) { group in
+            for instrument in instruments {
+                _ = group.addTaskUnlessCancelled {
+                    guard let quote = try? await PerpetualQuote.latestTrade(for: instrument) else { return nil }
+                    return (instrument, quote)
+                }
+            }
+            for await result in group {
+                guard !Task.isCancelled, activeActivity()?.id == activityID else {
+                    group.cancelAll()
+                    return
+                }
+                if let (instrument, quote) = result, quote.isRecent(), let price = quote.decimalPrice {
+                    PriceAlerts.shared.observe(price, for: instrument, tradedAt: quote.deviceTradeDate)
+                }
+            }
+        }
     }
 }

@@ -32,7 +32,8 @@ final class QuoteFeed {
 
     func follow(
         connect: (@MainActor (@escaping @MainActor (Trade) -> Void) async throws -> Void)? = nil,
-        wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        onTrade: (@MainActor (Trade) -> Void)? = nil
     ) async {
         let connectToMarket = connect ?? { try await BinanceTradeStream.connect(to: self.instrument, receive: $0) }
         let snapshot = connect == nil && recordsHistory ? Task { [weak self, instrument] in
@@ -46,7 +47,7 @@ final class QuoteFeed {
             do {
                 try await connectToMarket { [weak self] trade in
                     guard !Task.isCancelled, let self else { return }
-                    self.receive(trade)
+                    self.receive(trade, onTrade: onTrade)
                 }
             } catch {
                 // A failed connection and a graceful server close use the same retry path.
@@ -65,11 +66,12 @@ final class QuoteFeed {
         }
     }
 
-    private func receive(_ newTrade: Trade) {
+    private func receive(_ newTrade: Trade, onTrade: (@MainActor (Trade) -> Void)?) {
         if let last = pendingTrade ?? trade, newTrade.id <= last.id {
             if newTrade.id == last.id { connection = .live }
             return
         }
+        onTrade?(newTrade)
         pendingTrade = newTrade
         if connection != .live || ContinuousClock.now >= nextRefresh {
             publishPending()

@@ -19,6 +19,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let preferences = IslandPreferences()
     private var settings: NSWindow?
     private var marketPicker: NSWindow?
+    private var alertWindow: NSWindow?
+    private let alerts = PriceAlerts.shared
     private var panel: NSPanel?
     private var hostingView: NSHostingView<IslandView>?
     private var statusItem: NSStatusItem?
@@ -39,6 +41,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        PriceAlertNotifications.register()
+        alerts.setMonitoring(!quotes.display.isPaused)
         preferences.onChange = { [weak self] oldOptions in
             guard let self else { return }
             if oldOptions.appearance != preferences.options.appearance { applyAppearance() }
@@ -77,6 +81,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        alerts.setMonitoring(false)
         quotes.stop()
         hoverTask?.cancel()
         panel?.orderOut(nil)
@@ -97,6 +102,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         pause.target = self
         let market = menu.addItem(withTitle: "选择交易对…", action: #selector(openMarketPicker), keyEquivalent: "")
         market.target = self
+        let priceAlerts = menu.addItem(withTitle: "价格提醒…", action: #selector(openAlerts), keyEquivalent: "")
+        priceAlerts.target = self
         let settings = menu.addItem(withTitle: "偏好设置…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(.separator())
@@ -145,6 +152,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             toggleDetails: { [weak self] in self?.toggleDetails() },
             togglePause: { [weak self] in self?.togglePause() },
             openMarketPicker: { [weak self] in self?.openMarketPicker() },
+            openAlerts: { [weak self] in self?.openAlerts() },
             openSettings: { [weak self] in self?.openSettings() },
             close: { [weak self] in self?.quit() },
             move: { [weak self] in self?.movePanel(translation: $0) },
@@ -205,6 +213,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func togglePause() {
         quotes.togglePause()
+        alerts.setMonitoring(!quotes.display.isPaused)
         pauseItem?.title = quotes.display.actionTitle
         hostingView?.rootView = islandView
     }
@@ -276,6 +285,34 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         settings?.makeKeyAndOrderFront(nil)
     }
 
+    @objc private func openAlerts() {
+        if let alertWindow, alertWindow.isVisible {
+            NSApp.activate()
+            alertWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        let instrument = quotes.feed.instrument
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 435, height: 425),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "cryptorui 灵动岛"
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: PriceAlertsView(
+            instrument: instrument,
+            reference: { [weak self] in
+                guard let self, !quotes.display.isPaused, quotes.feed.instrument.id == instrument.id,
+                      quotes.feed.connection == .live else { return nil }
+                return quotes.feed.trade?.price
+            },
+            alerts: alerts,
+            dismiss: { [weak window] in window?.close() }
+        ))
+        window.center()
+        alertWindow = window
+        applyAppearance()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
     @objc private func openMarketPicker() {
         if let window = marketPicker, window.isVisible {
             window.makeKeyAndOrderFront(nil)
@@ -287,6 +324,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: MarketPicker(selected: quotes.feed.instrument) { [weak self, weak window] instrument in
             guard let self else { return }
+            alertWindow?.close()
             quotes.select(instrument)
             hostingView?.rootView = islandView
             placePanel()
@@ -315,6 +353,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         panel?.appearance = appearance
         settings?.appearance = appearance
         marketPicker?.appearance = appearance
+        alertWindow?.appearance = appearance
     }
 }
 

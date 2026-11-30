@@ -13,7 +13,7 @@ struct PerpetualQuote: Codable, Hashable, Sendable {
         return Date(timeIntervalSince1970: Double(tradeTime) / 1_000)
     }
 
-    private var decimalPrice: Decimal? {
+    var decimalPrice: Decimal? {
         guard let price, price.wholeMatch(of: /[0-9]+(?:\.[0-9]+)?/) != nil,
               let value = Decimal(string: price, locale: Locale(identifier: "en_US_POSIX")),
               !value.isNaN, value > 0 else { return nil }

@@ -25,6 +25,8 @@
 		6F3A53FF2FD4A2BE008EF400 /* MarketCandles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61D850C32FD4A2AD00C7B700 /* MarketCandles.swift */; };
 		6F3A53FF2FD4A2BE008EF401 /* CandlePlot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61D850C32FD4A2AD00C7B701 /* CandlePlot.swift */; };
 		6F3A53FF2FD4A2BE008EF402 /* MarketHistoryChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61D850C32FD4A2AD00C7B702 /* MarketHistoryChart.swift */; };
+		6F3A53FF2FD4A2BE008EF403 /* PriceAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61D850C32FD4A2AD00C7B703 /* PriceAlerts.swift */; };
+		6F3A53FF2FD4A2BE008EF404 /* PriceAlertsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61D850C32FD4A2AD00C7B704 /* PriceAlertsView.swift */; };
 		9DEBEA592562E3891902A0CC /* BinanceMarket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DEBEA592562E3891902A0C1 /* BinanceMarket.swift */; };
 /* End PBXBuildFile section */
 
@@ -72,6 +74,8 @@
 		61D850C32FD4A2AD00C7B700 /* MarketCandles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MarketCandles.swift; sourceTree = "<group>"; };
 		61D850C32FD4A2AD00C7B701 /* CandlePlot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CandlePlot.swift; sourceTree = "<group>"; };
 		61D850C32FD4A2AD00C7B702 /* MarketHistoryChart.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MarketHistoryChart.swift; sourceTree = "<group>"; };
+		61D850C32FD4A2AD00C7B703 /* PriceAlerts.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PriceAlerts.swift; sourceTree = "<group>"; };
+		61D850C32FD4A2AD00C7B704 /* PriceAlertsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PriceAlertsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -103,6 +107,8 @@
 				61D850C32FD4A2AD00C7B700 /* MarketCandles.swift */,
 				61D850C32FD4A2AD00C7B701 /* CandlePlot.swift */,
 				61D850C32FD4A2AD00C7B702 /* MarketHistoryChart.swift */,
+				61D850C32FD4A2AD00C7B703 /* PriceAlerts.swift */,
+				61D850C32FD4A2AD00C7B704 /* PriceAlertsView.swift */,
 				ACC78652709A056834DD4C2A /* QuoteFeed.swift */,
 			);
 			name = Binance;
@@ -280,6 +286,8 @@
 				6F3A53FF2FD4A2BE008EF400 /* MarketCandles.swift in Sources */,
 				6F3A53FF2FD4A2BE008EF401 /* CandlePlot.swift in Sources */,
 				6F3A53FF2FD4A2BE008EF402 /* MarketHistoryChart.swift in Sources */,
+				6F3A53FF2FD4A2BE008EF403 /* PriceAlerts.swift in Sources */,
+				6F3A53FF2FD4A2BE008EF404 /* PriceAlertsView.swift in Sources */,
 				F1D06F6C7A89D515AE4AB77A /* QuoteFeed.swift in Sources */,
 				DE6BDF4CFD3F8DB1210AC005 /* PerpetualQuote.swift in Sources */,
 				228C83F46B55FB0FFE8F2B4A /* IslandAttributes.swift in Sources */,

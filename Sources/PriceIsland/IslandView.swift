@@ -46,6 +46,7 @@ struct IslandView: View {
     let toggleDetails: () -> Void
     let togglePause: () -> Void
     let openMarketPicker: () -> Void
+    let openAlerts: () -> Void
     let openSettings: () -> Void
     let close: () -> Void
     let move: (CGSize) -> Void
@@ -138,6 +139,7 @@ struct IslandView: View {
                 iconButton(pinned ? "pin.fill" : "pin",
                            pinned ? "取消固定" : "固定展开", action: toggleDetails)
                     .foregroundStyle(pinned ? colors.teal : .secondary)
+                iconButton("bell", "价格提醒", action: openAlerts)
                 iconButton("slider.horizontal.3", "偏好设置", action: openSettings)
                 dragHandle
             }

@@ -15,6 +15,8 @@ private struct ContractView: View {
     @State private var feed = QuoteFeed()
     @State private var island = LiveActivityController()
     @State private var choosingMarket = false
+    @State private var showingAlerts = false
+    private let alerts = PriceAlerts.shared
     @State private var candleHistory = CandleHistory()
 
     private var streamingInstrument: MarketInstrument? {
@@ -56,6 +58,7 @@ private struct ContractView: View {
                     .tint(gold)
                     .foregroundStyle(.black)
                     .accessibilityIdentifier("power-on")
+                    Button("价格提醒", systemImage: "bell") { showingAlerts = true }
                 }
             }
         }
@@ -87,6 +90,17 @@ private struct ContractView: View {
                 if feed.instrument == instrument, feed.connection == .live { await island.update(quote) }
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
             }
+        }
+        .onChange(of: streamingInstrument != nil, initial: true) { _, enabled in
+            alerts.setMonitoring(enabled)
+        }
+        .sheet(isPresented: $showingAlerts) {
+            let instrument = island.instrument
+            PriceAlertsView(instrument: instrument, reference: {
+                guard streamingInstrument?.id == instrument.id, feed.instrument.id == instrument.id,
+                      feed.connection == .live else { return nil }
+                return feed.trade?.price
+            }, alerts: alerts, dismiss: { showingAlerts = false })
         }
         .sheet(isPresented: $choosingMarket) {
             MarketPicker(selected: island.instrument) { selected in
@@ -204,6 +218,11 @@ private struct ContractView: View {
             }
             .navigationTitle("cryptorui灵动岛")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("价格提醒", systemImage: "bell") { showingAlerts = true }
+                }
+            }
         }
     }
 }
