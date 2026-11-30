@@ -14,13 +14,16 @@ private struct ContractView: View {
     @Environment(\.scenePhase) private var phase
     @State private var feed = QuoteFeed()
     @State private var island = LiveActivityController()
+    @State private var choosingMarket = false
 
-    private var shouldStream: Bool { phase == .active && island.isOn && island.pausedQuote == nil }
+    private var streamingInstrument: MarketInstrument? {
+        phase == .active && island.isOn && island.pausedQuote == nil && !island.isReplacing ? island.instrument : nil
+    }
     private let gold = Color(red: 1, green: 0.76, blue: 0.33)
 
     private var quote: PerpetualQuote {
         if let paused = island.pausedQuote { return paused }
-        guard let trade = feed.trade else { return island.lastQuote }
+        guard feed.instrument == island.instrument, let trade = feed.trade else { return island.lastQuote }
         let quote = PerpetualQuote(price: trade.price.description,
                                    tradeTime: Int64((trade.time.timeIntervalSince1970 * 1_000).rounded()))
         return island.align(quote)
@@ -29,7 +32,7 @@ private struct ContractView: View {
     private var status: String {
         if island.pausedQuote != nil { return "已暂停" }
         if quote.date == nil, let problem = island.lastQuote.problem { return problem }
-        return feed.connection == .live && !quote.isRecent() ? "待更新" : feed.connection.label
+        return quote.date != nil && !quote.isRecent() ? "待更新" : feed.connection.label
     }
 
     var body: some View {
@@ -37,19 +40,22 @@ private struct ContractView: View {
             if island.isOn {
                 activeView
             } else {
-                Button {
-                    feed = QuoteFeed()
-                    island.open()
-                } label: {
-                    Label("开启", systemImage: "power")
-                        .font(.title2.weight(.semibold))
-                        .padding(.horizontal, 26)
-                        .padding(.vertical, 8)
+                VStack(spacing: 18) {
+                    marketButton
+                    Button {
+                        feed = QuoteFeed(instrument: island.instrument)
+                        island.open()
+                    } label: {
+                        Label("开启", systemImage: "power")
+                            .font(.title2.weight(.semibold))
+                            .padding(.horizontal, 26)
+                            .padding(.vertical, 8)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(gold)
+                    .foregroundStyle(.black)
+                    .accessibilityIdentifier("power-on")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(gold)
-                .foregroundStyle(.black)
-                .accessibilityIdentifier("power-on")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -58,9 +64,9 @@ private struct ContractView: View {
             if phase == .active { await island.reconcileOnOpen() }
             if phase == .background { island.enterBackground() }
         }
-        .task(id: shouldStream) {
-            guard shouldStream else { return }
-            let session = QuoteFeed()
+        .task(id: streamingInstrument) {
+            guard let instrument = streamingInstrument else { return }
+            let session = QuoteFeed(instrument: instrument)
             feed = session
             await session.follow()
         }
@@ -68,31 +74,50 @@ private struct ContractView: View {
             let session = feed
             let first = quote
             Task {
-                guard shouldStream, feed === session else { return }
+                guard streamingInstrument == session.instrument, feed === session else { return }
                 if connection == .live { await island.update(first) }
                 if connection == .reconnecting { await island.streamDisconnected() }
             }
         }
-        .task(id: shouldStream) {
-            guard shouldStream else { return }
-            while !Task.isCancelled, island.isOn, island.pausedQuote == nil {
+        .task(id: streamingInstrument) {
+            guard let instrument = streamingInstrument else { return }
+            while !Task.isCancelled, streamingInstrument == instrument {
                 island.renewClockIfNeeded()
-                if feed.connection == .live { await island.update(quote) }
+                if feed.instrument == instrument, feed.connection == .live { await island.update(quote) }
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
             }
         }
+        .sheet(isPresented: $choosingMarket) {
+            MarketPicker(selected: island.instrument) { selected in
+                choosingMarket = false
+                Task { await island.select(selected) }
+            } dismiss: { choosingMarket = false }
+        }
+    }
+
+    private var marketButton: some View {
+        Button { choosingMarket = true } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Binance · \(island.instrument.subtitle)")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(gold)
+                HStack(spacing: 8) {
+                    Text(island.instrument.symbol).font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.68)
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(island.isReplacing)
+        .accessibilityIdentifier("market-picker")
+        .accessibilityLabel("选择交易对，当前 \(island.instrument.symbol) \(island.instrument.subtitle)")
     }
 
     private var activeView: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Binance · U 本位永续", systemImage: "bitcoinsign.circle.fill")
-                            .foregroundStyle(gold)
-                            .font(.subheadline.weight(.medium))
-                        Text("BTCUSDT").font(.largeTitle.bold())
-                    }
+                    marketButton
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text("最新成交价")
@@ -102,14 +127,14 @@ private struct ContractView: View {
                         }
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        Text(quote.formattedPrice())
+                        Text(quote.formattedPrice(for: island.instrument))
                             .font(.system(.largeTitle, design: .rounded, weight: .bold))
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
                             .accessibilityIdentifier("quote-price")
                         HStack {
-                            Text("USDT").fontWeight(.semibold)
+                            Text(island.instrument.quote).fontWeight(.semibold)
                             Spacer()
                             if let date = quote.date {
                                 Text("成交于 \(date.formatted(date: .omitted, time: .standard))")
@@ -120,10 +145,14 @@ private struct ContractView: View {
                     }
                     .padding(20)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                    if island.instrument.market != .spot {
+                        ContractMetricsView(instrument: island.instrument, active: streamingInstrument != nil)
+                            .id(island.instrument.id)
+                    }
 
                     Button {
                         let snapshot = quote
-                        if island.pausedQuote != nil { feed = QuoteFeed() }
+                        if island.pausedQuote != nil { feed = QuoteFeed(instrument: island.instrument) }
                         Task { await island.togglePause(snapshot) }
                     } label: {
                         Label(island.pausedQuote == nil ? "暂停显示" : "恢复显示",
@@ -167,7 +196,7 @@ private struct ContractView: View {
                 .padding(.horizontal, 22)
                 .padding(.vertical, 32)
             }
-            .navigationTitle("BTC 灵动岛")
+            .navigationTitle("cryptorui灵动岛")
             .navigationBarTitleDisplayMode(.inline)
         }
     }

@@ -22,10 +22,14 @@ struct IslandColors {
 struct BitcoinMark: View {
     let colors: IslandColors
     let size: CGFloat
+    var asset = "BTC"
 
     var body: some View {
-        Image(systemName: "bitcoinsign")
-            .font(.system(size: size * 0.52, weight: .semibold))
+        Group {
+            if asset == "BTC" { Image(systemName: "bitcoinsign") }
+            else { Text(String(asset.prefix(2))) }
+        }
+            .font(.system(size: size * 0.46, weight: .semibold))
             .foregroundStyle(colors.copper)
             .frame(width: size, height: size)
             .background(colors.copper.opacity(0.13), in: RoundedRectangle(cornerRadius: size * 0.33))
@@ -41,6 +45,7 @@ struct IslandView: View {
     let pinned: Bool
     let toggleDetails: () -> Void
     let togglePause: () -> Void
+    let openMarketPicker: () -> Void
     let openSettings: () -> Void
     let close: () -> Void
     let move: (CGSize) -> Void
@@ -54,7 +59,8 @@ struct IslandView: View {
     private var isLive: Bool { !display.isPaused && feed.connection == .live }
     private var status: String { display.isPaused ? "已暂停" : feed.connection.label }
     private var trade: Trade? { display.trade(latest: feed.trade) }
-    private var price: String { trade?.priceText() ?? "—" }
+    private var instrument: MarketInstrument { feed.instrument }
+    private var price: String { instrument.format(trade?.price) }
     private var samples: [Trade] {
         guard let trade else { return [] }
         return feed.history.samples.filter { $0.id <= trade.id }
@@ -77,15 +83,14 @@ struct IslandView: View {
         HStack(spacing: 2) {
             Button(action: toggleDetails) {
                 HStack(spacing: 8) {
-                    BitcoinMark(colors: colors, size: 24)
+                    BitcoinMark(colors: colors, size: 24, asset: instrument.base)
                     HStack(spacing: 5) {
-                        Text("BTCUSDT").fontWeight(.semibold)
+                        Text(instrument.symbol).fontWeight(.semibold).lineLimit(1)
                         if preferences.options.showsContract {
-                            Text("永续").foregroundStyle(.secondary)
+                            Text(instrument.shortLabel).foregroundStyle(.secondary).fixedSize()
                         }
                     }
                     .font(.system(size: 11))
-                    .fixedSize()
                     Spacer(minLength: 4)
                     Text(price)
                         .font(.system(size: 15, weight: .semibold))
@@ -101,8 +106,8 @@ struct IslandView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("展开 BTCUSDT U 本位永续合约行情")
-            .accessibilityValue("\(price) USDT，\(status)")
+            .accessibilityLabel("展开 \(instrument.symbol) \(instrument.subtitle) 行情")
+            .accessibilityValue("\(price) \(instrument.quote)，\(status)")
             dragHandle
         }
         .padding(.trailing, 5)
@@ -111,13 +116,23 @@ struct IslandView: View {
     private var dashboard: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 9) {
-                BitcoinMark(colors: colors, size: 32)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("BTCUSDT").font(.system(size: 14, weight: .semibold))
-                    Text("Binance U 本位永续")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                BitcoinMark(colors: colors, size: 32, asset: instrument.base)
+                Button(action: openMarketPicker) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(instrument.symbol).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
+                        }
+                        Text("Binance · \(instrument.subtitle)")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("选择交易对")
+                .accessibilityLabel("选择交易对，当前 \(instrument.symbol) \(instrument.subtitle)")
                 Spacer()
                 iconButton(pinned ? "pin.fill" : "pin",
                            pinned ? "取消固定" : "固定展开", action: toggleDetails)
@@ -141,7 +156,7 @@ struct IslandView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                         .accessibilityIdentifier("dashboard-quote")
-                    Text("USDT").font(.system(size: 11, weight: .semibold))
+                    Text(instrument.quote).font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -151,6 +166,11 @@ struct IslandView: View {
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(colors.line).allowsHitTesting(false) }
 
             if preferences.options.showsChart { trend }
+            if instrument.market != .spot {
+                ContractMetricsView(instrument: instrument, active: !display.isPaused)
+                    .id(instrument.id)
+                    .padding(.horizontal, 3)
+            }
 
             Divider()
             HStack(spacing: 10) {
@@ -165,7 +185,7 @@ struct IslandView: View {
                 Spacer(minLength: 4)
                 Button(display.actionTitle, action: togglePause)
                 Button("关闭", action: close)
-                    .help("关闭行情并退出 BTC 灵动岛")
+                    .help("关闭行情并退出 cryptorui灵动岛")
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -205,9 +225,9 @@ struct IslandView: View {
                     .frame(maxWidth: .infinity, minHeight: 37, maxHeight: 37)
             }
             HStack {
-                Text("低 \(format(values.min()))")
+                Text("低 \(instrument.format(values.min()))")
                 Spacer()
-                Text("高 \(format(values.max()))")
+                Text("高 \(instrument.format(values.max()))")
             }
             .monospacedDigit()
             .font(.system(size: 10))
@@ -257,9 +277,6 @@ struct IslandView: View {
         }
     }
 
-    private func format(_ value: Decimal?) -> String {
-        value?.formatted(.number.precision(.fractionLength(2))) ?? "—"
-    }
 }
 
 private struct PriceTrace: View {

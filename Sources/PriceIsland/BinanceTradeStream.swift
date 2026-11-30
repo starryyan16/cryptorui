@@ -11,20 +11,22 @@ struct Trade: Equatable {
 }
 
 enum BinanceTradeStream {
-    static let url = URL(string: "wss://fstream.binance.com/market/ws/btcusdt@aggTrade")!
-
     private struct Event: Decodable {
-        let e: String
+        let e: String?
         let s: String?
         let a: Int64?
         let p: String?
         let T: Int64?
     }
 
-    static func decode(_ data: Data) -> Trade? {
+    static func decode(_ data: Data, for instrument: MarketInstrument = .initial) -> Trade? {
         guard let event = try? JSONDecoder().decode(Event.self, from: data),
-              event.e == "aggTrade", event.s == "BTCUSDT",
-              let id = event.a, id >= 0, let time = event.T, time > 0,
+              event.e == "aggTrade", event.s == instrument.symbol else { return nil }
+        return trade(from: event)
+    }
+
+    private static func trade(from event: Event) -> Trade? {
+        guard let id = event.a, id >= 0, let time = event.T, time > 0,
               let rawPrice = event.p,
               rawPrice.wholeMatch(of: /[0-9]+(?:\.[0-9]+)?/) != nil,
               let price = Decimal(string: rawPrice, locale: Locale(identifier: "en_US_POSIX")),
@@ -33,9 +35,17 @@ enum BinanceTradeStream {
         return Trade(id: id, price: price, time: Date(timeIntervalSince1970: Double(time) / 1_000))
     }
 
+    static func snapshot(for instrument: MarketInstrument) async throws -> Trade {
+        let data = try await BinancePublicData.load(instrument.market.url("aggTrades", symbol: instrument.symbol, limit: 1))
+        guard let event = try JSONDecoder().decode([Event].self, from: data).last,
+              let trade = trade(from: event) else { throw URLError(.cannotParseResponse) }
+        return trade
+    }
+
     @MainActor
-    static func connect(receive: @escaping @MainActor (Trade) -> Void) async throws {
-        let socket = URLSession.shared.webSocketTask(with: url)
+    static func connect(to instrument: MarketInstrument = .initial,
+                        receive: @escaping @MainActor (Trade) -> Void) async throws {
+        let socket = URLSession.shared.webSocketTask(with: instrument.stream)
         let clock = ContinuousClock()
         var lastTrade = clock.now
         socket.maximumMessageSize = 8_192
@@ -44,7 +54,7 @@ enum BinanceTradeStream {
         let watchdog = Task { @MainActor in
             while !Task.isCancelled {
                 try await Task.sleep(for: .seconds(2))
-                if lastTrade.duration(to: clock.now) >= .seconds(12) {
+                if lastTrade.duration(to: clock.now) >= .seconds(45) {
                     socket.cancel(with: .goingAway, reason: nil)
                     return
                 }
@@ -64,7 +74,7 @@ enum BinanceTradeStream {
                 @unknown default: continue
                 }
 
-                if let trade = decode(data) {
+                if let trade = decode(data, for: instrument) {
                     lastTrade = clock.now
                     receive(trade)
                 }

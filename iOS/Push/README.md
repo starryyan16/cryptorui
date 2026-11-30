@@ -2,6 +2,8 @@
 
 在持续联网的 Mac 或服务器上运行此程序。它每 60 秒读取 Binance U 本位 BTCUSDT 永续合约的最新一笔成交，向 Apple 推送一次价格和成交时间。设备实际收到更新的时间由 iOS 决定。每条报价在成交后 90 秒过期。[Binance 合约成交接口](https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Recent-Trades-List) · [Apple 广播推送](https://developer.apple.com/documentation/usernotifications/sending-broadcast-push-notification-requests-to-apns)
 
+这个广播频道只用于 BTCUSDT U 本位永续。切换交易对时，iPhone 会让系统择机更新新交易对的报价。
+
 ## 配置频道
 
 1. 使用有推送权限的 Apple Developer Program 团队，在开发者后台打开 **Certificates, Identifiers & Profiles → Identifiers**。选择 iPhone 主 App 的 Bundle ID，在 **Push Notifications** 下启用 **Broadcast Capability** 并保存。[Apple 配置说明](https://developer.apple.com/documentation/usernotifications/setting-up-broadcast-push-notifications)

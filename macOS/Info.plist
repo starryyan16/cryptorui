@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleDisplayName</key>
-  <string>BTC 灵动岛</string>
+  <string>cryptorui灵动岛</string>
   <key>CFBundleExecutable</key>
   <string>PriceIsland</string>
   <key>CFBundleIconFile</key>
@@ -11,7 +11,7 @@
   <key>CFBundleIdentifier</key>
   <string>local.priceisland.app</string>
   <key>CFBundleName</key>
-  <string>BTC 灵动岛</string>
+  <string>cryptorui灵动岛</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>

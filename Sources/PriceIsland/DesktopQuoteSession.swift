@@ -21,7 +21,7 @@ enum QuoteDisplay {
 
 @MainActor
 final class DesktopQuoteSession {
-    private(set) var feed = QuoteFeed(recordsHistory: true)
+    private(set) var feed: QuoteFeed
     private(set) var display: QuoteDisplay
     private var task: Task<Void, Never>?
     private let defaults: UserDefaults
@@ -34,6 +34,7 @@ final class DesktopQuoteSession {
     ) {
         self.defaults = defaults
         self.follow = follow
+        feed = QuoteFeed(instrument: MarketInstrument.saved(in: defaults), recordsHistory: true)
         if let snapshot = defaults.dictionary(forKey: Self.pauseKey) {
             if let id = snapshot["id"] as? Int64,
                let rawPrice = snapshot["price"] as? String,
@@ -61,12 +62,24 @@ final class DesktopQuoteSession {
         task = nil
     }
 
+    func select(_ instrument: MarketInstrument) {
+        guard feed.instrument != instrument else { return }
+        stop()
+        if display.isPaused {
+            display = .paused(nil)
+            defaults.set([String: String](), forKey: Self.pauseKey)
+        }
+        instrument.save(in: defaults)
+        feed = QuoteFeed(instrument: instrument, recordsHistory: true)
+        start()
+    }
+
     func togglePause() {
         if display.isPaused {
             defaults.removeObject(forKey: Self.pauseKey)
             display = .following
             // A canceled listener can finish asynchronously after the next connection starts.
-            feed = QuoteFeed(recordsHistory: true)
+            feed = QuoteFeed(instrument: feed.instrument, recordsHistory: true)
             start()
         } else {
             let trade = feed.trade

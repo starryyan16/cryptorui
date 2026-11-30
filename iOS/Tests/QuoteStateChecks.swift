@@ -75,6 +75,10 @@ enum QuoteStateChecks {
         accepted = try await ActivitySession.refresh(id: "reopened", currentID: { currentID },
             fetch: { state }, publish: { _ in fatalError("Outdated quote reached the widget") })
         precondition(!accepted)
+        received = nil
+        accepted = try await ActivitySession.refresh(id: "reopened", currentID: { currentID }, allowOlder: true,
+            fetch: { state }, publish: { received = $0 })
+        precondition(accepted && received == state && !state.isRecent())
         let expired = Task { @MainActor in
             try await ActivitySession.refresh(id: "open", currentID: { "open" }, fetch: {
                 withUnsafeCurrentTask { $0?.cancel() }
@@ -106,6 +110,7 @@ enum QuoteStateChecks {
             precondition((try? PerpetualQuote.decodeLatestTrade(recent, now: end.addingTimeInterval(16), clock: anchor)) == nil)
             let future = Data(#"[{"time":1700000007000,"price":"91317.10"}]"#.utf8)
             precondition((try? PerpetualQuote.decodeLatestTrade(future, now: end, clock: anchor)) == nil)
+            precondition((try? PerpetualQuote.decodeLatestTrade(future, now: end, clock: anchor, allowOlder: true)) == nil)
             let cached = ExchangeClockSample(httpDate: serverDateHeader, cacheAge: "45", started: start, received: end)!
             precondition((try? PerpetualQuote.decodeLatestTrade(recent, now: end, clock: cached)) == nil)
         }
@@ -120,9 +125,22 @@ enum QuoteStateChecks {
             precondition((try? PerpetualQuote.decodeLatestTrade(Data(data.utf8), now: date)) == nil)
         }
         precondition((try? PerpetualQuote.decodeLatestTrade(recent, now: date.addingTimeInterval(16))) == nil)
+        let older = try PerpetualQuote.decodeLatestTrade(recent, now: date.addingTimeInterval(180), allowOlder: true)
+        precondition(older == state && older.staleDate(usesBroadcast: false) < date.addingTimeInterval(180))
+        let spot = MarketInstrument(market: .spot, symbol: "ETHUSDT", base: "ETH", quote: "USDT",
+                                    perpetual: false, delivery: nil, precision: 6)
+        let coin = MarketInstrument(market: .coinFutures, symbol: "BTCUSD_PERP", base: "BTC", quote: "USD",
+                                    perpetual: true, delivery: nil, precision: 1)
+        precondition(!spot.isLegacyBroadcastMarket && !coin.isLegacyBroadcastMarket)
+        let small = PerpetualQuote(price: "0.000123", tradeTime: 1_700_000_000_123)
+        precondition(small.formattedPrice(for: spot, locale: Locale(identifier: "en_US")) == "0.000123")
         if ProcessInfo.processInfo.environment["PRICE_ISLAND_LIVE_TEST"] == "1" {
-            let fresh = try await PerpetualQuote.latestFuturesTrade()
+            let fresh = try await PerpetualQuote.latestTrade()
             precondition(fresh.isRecent() && fresh.formattedPrice() != "—")
+            async let spotQuote = PerpetualQuote.latestTrade(for: spot)
+            async let coinQuote = PerpetualQuote.latestTrade(for: coin)
+            let additionalQuotes = try await [spotQuote, coinQuote]
+            precondition(additionalQuotes.allSatisfy { $0.isRecent() && $0.exchangeClock != nil })
         }
         print("iPhone quote payload, precision and freshness checks passed")
     }

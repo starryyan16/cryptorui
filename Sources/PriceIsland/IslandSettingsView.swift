@@ -50,9 +50,14 @@ struct IslandSettingsView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 9) {
-                BitcoinMark(colors: colors, size: 32)
+                Image(systemName: "chart.line.uptrend.xyaxis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(colors.teal)
+                    .frame(width: 32, height: 32)
+                    .background(colors.teal.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("BTC 灵动岛").font(.system(size: 13, weight: .semibold))
+                    Text("cryptorui灵动岛").font(.system(size: 12, weight: .semibold))
                     Text("偏好设置").font(.system(size: 10)).foregroundStyle(.secondary)
                 }
             }
@@ -97,7 +102,7 @@ struct IslandSettingsView: View {
             }
         case .compact:
             group {
-                Toggle("显示永续标记", isOn: $preferences.options.showsContract)
+                Toggle("显示市场标记", isOn: $preferences.options.showsContract)
                 Divider()
                 Toggle("显示行情连接状态", isOn: $preferences.options.showsCompactStatus)
             }

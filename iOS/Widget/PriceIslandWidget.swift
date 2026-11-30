@@ -8,14 +8,16 @@ struct PriceIslandWidget: Widget {
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: IslandAttributes.self) { context in
+            let market = context.attributes.marketInstrument
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Label("BTCUSDT 永续", systemImage: "bitcoinsign.circle.fill")
+                    Label(market.symbol, systemImage: assetIcon(market))
                         .font(.headline)
+                        .lineLimit(1)
                     Spacer()
-                    Text("Binance · U 本位").font(.caption)
+                    Text(market.subtitle).font(.caption).lineLimit(1).minimumScaleFactor(0.75)
                 }
-                Text("\(context.state.formattedPrice()) USDT")
+                Text("\(context.state.formattedPrice(for: market)) \(market.quote)")
                     .font(.title2.bold()).monospacedDigit()
                 quoteTime(context)
             }
@@ -24,46 +26,57 @@ struct PriceIslandWidget: Widget {
             .activityBackgroundTint(Color(white: 0.08))
             .activitySystemActionForegroundColor(gold)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let market = context.attributes.marketInstrument
+            let price = context.state.formattedPrice(for: market)
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("BTCUSDT 永续", systemImage: "bitcoinsign.circle.fill")
+                    Label(market.symbol, systemImage: assetIcon(market))
                         .font(.subheadline.bold()).foregroundStyle(gold)
+                        .lineLimit(1).minimumScaleFactor(0.65)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text("Binance · U 本位").font(.caption).foregroundStyle(.secondary)
+                    Text(market.market.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(context.state.formattedPrice()) USDT")
+                        Text("\(price) \(market.quote)")
                             .font(.title2.bold()).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.55)
                         quoteTime(context)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
-                Image(systemName: statusIcon(context))
-                    .foregroundStyle(gold)
-                    .accessibilityLabel("BTC 永续，\(statusText(context))")
+                HStack(spacing: 3) {
+                    Image(systemName: statusIcon(context))
+                    Text(market.base).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.65)
+                }
+                .foregroundStyle(gold)
+                .accessibilityLabel("\(market.symbol) \(market.shortLabel)，\(statusText(context))")
             } compactTrailing: {
-                Text(context.state.date == nil ? statusText(context) : context.state.formattedPrice())
+                Text(context.state.date == nil ? statusText(context) : price)
                     .font(.caption2.bold()).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .foregroundStyle(context.isStale ? Color.secondary : .white)
-                    .accessibilityLabel(context.state.date == nil ? statusText(context) : "\(context.state.formattedPrice()) USDT")
+                    .accessibilityLabel(context.state.date == nil ? statusText(context) : "\(price) \(market.quote)")
             } minimal: {
                 Image(systemName: statusIcon(context))
                     .foregroundStyle(gold)
-                    .accessibilityLabel("BTC 永续，\(context.state.formattedPrice()) USDT，\(statusText(context))")
+                    .accessibilityLabel("\(market.symbol) \(market.shortLabel)，\(price) \(market.quote)，\(statusText(context))")
             }
             .keylineTint(gold)
         }
+    }
+
+    private func assetIcon(_ market: MarketInstrument) -> String {
+        market.base == "BTC" ? "bitcoinsign.circle.fill" : "chart.line.uptrend.xyaxis"
     }
 
     private func statusIcon(_ context: ActivityViewContext<IslandAttributes>) -> String {
         if context.attributes.isPaused { return "pause.fill" }
         if context.state.problem != nil { return "exclamationmark.circle" }
         if context.state.date == nil { return "clock" }
-        return context.isStale ? "clock" : "bitcoinsign.circle.fill"
+        return context.isStale ? "clock" : assetIcon(context.attributes.marketInstrument)
     }
 
     private func statusText(_ context: ActivityViewContext<IslandAttributes>) -> String {

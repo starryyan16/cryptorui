@@ -3,7 +3,66 @@ import Testing
 @testable import PriceIsland
 
 @Test func subscribesToUSDMarginedPerpetualTradePrices() {
-    #expect(BinanceTradeStream.url.absoluteString == "wss://fstream.binance.com/market/ws/btcusdt@aggTrade")
+    #expect(MarketInstrument.initial.stream.absoluteString == "wss://fstream.binance.com/market/ws/btcusdt@aggTrade")
+}
+
+private let etherSpot = MarketInstrument(market: .spot, symbol: "ETHUSDT", base: "ETH", quote: "USDT",
+                                         perpetual: false, delivery: nil, precision: 2)
+private let coinContract = MarketInstrument(market: .coinFutures, symbol: "BTCUSD_PERP", base: "BTC", quote: "USD",
+                                            perpetual: true, delivery: nil, precision: 1)
+
+@Test func routesSelectedMarketAndRejectsOtherTradeSymbols() {
+    #expect(etherSpot.stream.host == "data-stream.binance.vision")
+    #expect(etherSpot.stream.path == "/ws/ethusdt@aggTrade")
+    #expect(coinContract.stream.absoluteString == "wss://dstream.binance.com/ws/btcusd_perp@aggTrade")
+    #expect(coinContract.market.url("trades", symbol: coinContract.symbol, limit: 1).absoluteString
+            == "https://dapi.binance.com/dapi/v1/trades?symbol=BTCUSD_PERP&limit=1")
+    let trade = Data(#"{"e":"aggTrade","s":"ETHUSDT","a":8,"p":"1670.12","T":1672515782136}"#.utf8)
+    #expect(BinanceTradeStream.decode(trade, for: etherSpot)?.price == Decimal(string: "1670.12"))
+    #expect(BinanceTradeStream.decode(trade, for: .initial) == nil)
+    #expect(!etherSpot.isLegacyBroadcastMarket && !coinContract.isLegacyBroadcastMarket)
+}
+
+@Test func parsesLiveCoinContractsAndSearchesDeliveryAndPerpetuals() throws {
+    let json = Data("""
+    {"symbols":[
+      {"symbol":"BTCUSD_PERP","baseAsset":"BTC","quoteAsset":"USD","contractStatus":"TRADING","contractType":"PERPETUAL","deliveryDate":4133404800000,"filters":[{"filterType":"PRICE_FILTER","tickSize":"0.10000000"}]},
+      {"symbol":"BTCUSD_261225","baseAsset":"BTC","quoteAsset":"USD","contractStatus":"TRADING","contractType":"CURRENT_QUARTER","deliveryDate":1798185600000},
+      {"symbol":"BTCUSD_250101","baseAsset":"BTC","quoteAsset":"USD","contractStatus":"DELIVERED","contractType":"CURRENT_QUARTER"}
+    ]}
+    """.utf8)
+    let markets = try BinanceMarket.coinFutures.decodeInstruments(json)
+    let matches = MarketSearch.matches("btc-usd", in: markets)
+    #expect(matches.map(\.symbol) == ["BTCUSD_PERP", "BTCUSD_261225"])
+    #expect(matches.map(\.shortLabel) == ["永续", "交割"])
+    #expect(matches.first?.precision == 1)
+    #expect(matches.first?.delivery == nil)
+    #expect(matches.last?.delivery == 1_798_185_600_000)
+    #expect(MarketSearch.matches("btc-usd_261225", in: markets).count == 1)
+}
+
+@Test func spotCatalogFiltersAndPreservesSmallPrices() throws {
+    let json = Data("""
+    {"symbols":[
+      {"symbol":"PEPEUSDT","baseAsset":"PEPE","quoteAsset":"USDT","status":"TRADING","isSpotTradingAllowed":true,"filters":[{"filterType":"PRICE_FILTER","tickSize":"0.0000000100"}]},
+      {"symbol":"PREUSDT","baseAsset":"PRE","quoteAsset":"USDT","status":"TRADING","isSpotTradingAllowed":false}
+    ]}
+    """.utf8)
+    let result = try BinanceMarket.spot.decodeInstruments(json)
+    let market = try #require(result.first)
+    #expect(result.count == 1 && market.precision == 8)
+    #expect(market.format(Decimal(string: "0.00000512"), locale: Locale(identifier: "en_US")) == "0.00000512")
+    #expect(market.format(Decimal(string: "0.00000000002"), locale: Locale(identifier: "en_US")) == "0.00000000002")
+}
+
+@Test func decodesContractReferencePricesByInstrument() throws {
+    let entry = #"{"symbol":"BTCUSD_PERP","markPrice":"60100.10","indexPrice":"60100.16","lastFundingRate":"-0.000008","nextFundingTime":1800000000000}"#
+    let metrics = try ContractMetrics.decode(Data("[\(entry)]".utf8), for: coinContract)
+    #expect(metrics.mark == Decimal(string: "60100.10"))
+    #expect(metrics.index == Decimal(string: "60100.16"))
+    #expect(metrics.funding == Decimal(string: "-0.000008"))
+    #expect(metrics.nextFunding == Date(timeIntervalSince1970: 1_800_000_000))
+    #expect(throws: URLError.self) { try ContractMetrics.decode(Data(entry.utf8), for: MarketInstrument.initial) }
 }
 
 @Test func decodesPerpetualAggregateTradeWithExactPriceAndTimestamp() throws {
@@ -199,12 +258,13 @@ func expandedPanelKeepsTheHoveredAreaInsideAtEveryEdge(showsChart: Bool) {
     #expect(QuoteFeed().history.samples.isEmpty)
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["PRICE_ISLAND_LIVE_TEST"] == "1"))
-@MainActor func receivesLiveTradesFromBinance() async throws {
+@Test(.enabled(if: ProcessInfo.processInfo.environment["PRICE_ISLAND_LIVE_TEST"] == "1"),
+      arguments: [MarketInstrument.initial, etherSpot, coinContract])
+@MainActor func receivesLiveTradesFromBinance(market: MarketInstrument) async throws {
     let (trades, output) = AsyncStream.makeStream(of: Trade.self, bufferingPolicy: .bufferingNewest(1))
     let connection = Task {
         defer { output.finish() }
-        try await BinanceTradeStream.connect { output.yield($0) }
+        try await BinanceTradeStream.connect(to: market) { output.yield($0) }
     }
     let timeout = Task {
         try await Task.sleep(for: .seconds(15))
@@ -221,4 +281,19 @@ func expandedPanelKeepsTheHoveredAreaInsideAtEveryEdge(showsChart: Bool) {
     #expect(first.price > 0)
     #expect(second.id > first.id)
     #expect(second.time >= first.time)
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["PRICE_ISLAND_LIVE_TEST"] == "1"),
+      arguments: [MarketInstrument.initial, etherSpot, coinContract])
+func loadsLiveCatalogAndReferenceData(market: MarketInstrument) async throws {
+    let catalog = try await market.market.instruments()
+    #expect(catalog.contains { $0.id == market.id })
+    let trade = try await BinanceTradeStream.snapshot(for: market)
+    #expect(trade.price > 0)
+    if market.market != .spot {
+        let metrics = try await ContractMetrics.fetch(for: market)
+        let mark = try #require(metrics.mark)
+        let index = try #require(metrics.index)
+        #expect(mark > 0 && index > 0)
+    }
 }

@@ -12,6 +12,7 @@ final class LiveActivityController {
     private(set) var isOn = false
     private(set) var pausedQuote: PerpetualQuote?
     private(set) var isReplacing = false
+    private(set) var instrument = MarketInstrument.saved()
     private var generation = 0
     private(set) var usesBroadcast = false
     private(set) var lastQuote = PerpetualQuote.connecting
@@ -65,6 +66,7 @@ final class LiveActivityController {
 
     private func restore(_ activity: QuoteActivity) {
         activityID = activity.id
+        instrument = activity.attributes.marketInstrument
         usesBroadcast = activity.attributes.usesBroadcast
         lastQuote = activity.content.state
         if let sample = lastQuote.exchangeClock, sample.isUsable() { exchangeClock = sample }
@@ -96,16 +98,43 @@ final class LiveActivityController {
         scheduleLocalRefresh()
     }
 
+    func select(_ selection: MarketInstrument) async {
+        guard instrument != selection, !isReplacing else { return }
+        let previousID = activityID
+        let wasPaused = pausedQuote != nil
+        isReplacing = isOn
+        let revision = generation
+        finishOpeningFetch()
+        BackgroundQuoteRefresh.cancel()
+        ActivitySession.store(nil)
+        activityID = nil
+        usesBroadcast = false
+        exchangeClock = nil
+        lastClockRetry = nil
+        attempts = OpeningQuoteAttempts()
+        lastQuote = .connecting
+        pausedQuote = wasPaused ? .connecting : nil
+        message = nil
+        refreshNotice = nil
+        instrument = selection
+        selection.save()
+        if let previousID { await Self.endActivities(ids: [previousID]) }
+        guard generation == revision, isOn else { return }
+        request(.connecting, paused: wasPaused)
+        isReplacing = false
+    }
+
     private func request(_ quote: PerpetualQuote, paused: Bool) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             message = "实时活动未获允许。可在此查看行情，或在 iPhone 设置中开启实时活动。"
             return
         }
         do {
-            let subscription = paused ? nil : channel
+            let subscription = !paused && instrument.isLegacyBroadcastMarket ? channel : nil
             let deadline = paused ? nil : quote.staleDate(usesBroadcast: subscription != nil)
             let activity = try QuoteActivity.request(
-                attributes: IslandAttributes(usesBroadcast: subscription != nil, paused: paused ? true : nil),
+                attributes: IslandAttributes(usesBroadcast: subscription != nil, paused: paused ? true : nil,
+                                             instrument: instrument),
                 content: ActivityContent(state: quote, staleDate: deadline),
                 pushType: subscription.map { PushType.channel($0) }
             )
@@ -123,17 +152,17 @@ final class LiveActivityController {
         guard openingFetch == nil, source == "clock" || attempts.begin(id: id) else { return }
         lastClockRetry = .now
         QuoteRefreshDiagnostic("started").record(source: source)
-        openingLease = UIApplication.shared.beginBackgroundTask(withName: "Opening BTCUSDT quote") { [weak self] in
+        openingLease = UIApplication.shared.beginBackgroundTask(withName: "Opening market quote") { [weak self] in
             guard self?.activityID == id else { return }
             QuoteRefreshDiagnostic("expired").record(source: source)
             self?.finishOpeningFetch()
         }
-        openingFetch = Task {
+        openingFetch = Task { [instrument] in
             defer { if activityID == id { finishOpeningFetch() } }
             do {
-                let quote = try await PerpetualQuote.latestFuturesTrade()
+                let quote = try await PerpetualQuote.latestTrade(for: instrument, allowOlder: true)
                 guard !Task.isCancelled, activityID == id, pausedQuote == nil else { return }
-                await update(quote, source: source)
+                await update(quote, source: source, allowOlder: true)
             } catch {
                 guard !Task.isCancelled, activityID == id, pausedQuote == nil else { return }
                 let diagnostic = QuoteRefreshDiagnostic(error: error)
@@ -197,13 +226,13 @@ final class LiveActivityController {
         }
     }
 
-    func update(_ incoming: PerpetualQuote, source: String = "stream") async {
-        guard isOn, pausedQuote == nil else { return }
+    func update(_ incoming: PerpetualQuote, source: String = "stream", allowOlder: Bool = false) async {
+        guard isOn, pausedQuote == nil, !Task.isCancelled else { return }
         if let sample = incoming.exchangeClock, sample.isUsable() { exchangeClock = sample }
         let quote = align(incoming)
         guard let date = quote.deviceTradeDate else { return }
         let age = Date().timeIntervalSince(date)
-        guard quote.isRecent() else {
+        guard quote.canDisplay(allowOlder: allowOlder) else {
             if lastQuote.date == nil, lastQuote.problem != "成交时间异常", let activityID {
                 lastQuote.problem = "成交时间异常"
                 QuoteRefreshDiagnostic("trade_time_out_of_range", ageSeconds: age).record(source: source)
@@ -302,27 +331,31 @@ private enum BackgroundQuoteRefresh {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
     }
 
-    private static func localActivityID() -> String? {
+    private static func localActivity() -> Activity<IslandAttributes>? {
         let eligible = Activity<IslandAttributes>.activities.filter {
             ActivitySession.permitsLocalRefresh(paused: $0.attributes.isPaused, broadcasts: $0.attributes.usesBroadcast)
                 && ($0.activityState == .active || $0.activityState == .stale)
         }
-        return ActivitySession.restoredID(in: eligible.map(\.id))
+        let id = ActivitySession.restoredID(in: eligible.map(\.id))
+        return eligible.first { $0.id == id }
     }
 
     private static func handle(_ task: BGTask) {
-        guard let id = localActivityID() else {
+        guard let activity = localActivity() else {
             task.setTaskCompleted(success: true)
             return
         }
+        let id = activity.id
+        let instrument = activity.attributes.marketInstrument
         // Each BGAppRefreshTaskRequest is one-shot. iOS chooses when the next one runs.
         try? schedule()
         let operation = Task { @MainActor in
             let success: Bool
             do {
                 success = try await ActivitySession.refresh(
-                    id: id, currentID: localActivityID,
-                    fetch: { try await PerpetualQuote.latestFuturesTrade() },
+                    id: id, currentID: { localActivity()?.id },
+                    allowOlder: true,
+                    fetch: { try await PerpetualQuote.latestTrade(for: instrument, allowOlder: true) },
                     publish: { quote in
                         let outcome = await LiveActivityController.updateActivity(id: id, with: quote)
                         QuoteRefreshDiagnostic(outcome, ageSeconds: quote.deviceTradeDate.map { Date().timeIntervalSince($0) },
@@ -330,7 +363,7 @@ private enum BackgroundQuoteRefresh {
                     }
                 )
             } catch {
-                if !Task.isCancelled, localActivityID() == id {
+                if !Task.isCancelled, localActivity()?.id == id {
                     let diagnostic = QuoteRefreshDiagnostic(error: error)
                     diagnostic.record(source: "background")
                     var placeholder = PerpetualQuote.connecting

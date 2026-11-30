@@ -19,23 +19,32 @@ final class QuoteFeed {
     private(set) var connection = Connection.connecting
     private(set) var trade: Trade?
     private(set) var history = QuoteHistory()
+    let instrument: MarketInstrument
     private let recordsHistory: Bool
     @ObservationIgnored private var pendingTrade: Trade?
     @ObservationIgnored private var refresh: Task<Void, Never>?
     @ObservationIgnored private var nextRefresh = ContinuousClock.now
 
-    init(recordsHistory: Bool = false) {
+    init(instrument: MarketInstrument = .initial, recordsHistory: Bool = false) {
+        self.instrument = instrument
         self.recordsHistory = recordsHistory
     }
 
     func follow(
-        connect: @MainActor (@escaping @MainActor (Trade) -> Void) async throws -> Void = BinanceTradeStream.connect,
+        connect: (@MainActor (@escaping @MainActor (Trade) -> Void) async throws -> Void)? = nil,
         wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async {
+        let connectToMarket = connect ?? { try await BinanceTradeStream.connect(to: self.instrument, receive: $0) }
+        let snapshot = connect == nil && recordsHistory ? Task { [weak self, instrument] in
+            guard let trade = try? await BinanceTradeStream.snapshot(for: instrument),
+                  !Task.isCancelled, let self, self.trade == nil, pendingTrade == nil else { return }
+            self.trade = trade
+        } : nil
+        defer { snapshot?.cancel() }
         var delay = 1
         while !Task.isCancelled {
             do {
-                try await connect { [weak self] trade in
+                try await connectToMarket { [weak self] trade in
                     guard !Task.isCancelled, let self else { return }
                     self.receive(trade)
                 }
@@ -57,7 +66,10 @@ final class QuoteFeed {
     }
 
     private func receive(_ newTrade: Trade) {
-        if let last = pendingTrade ?? trade, newTrade.id <= last.id { return }
+        if let last = pendingTrade ?? trade, newTrade.id <= last.id {
+            if newTrade.id == last.id { connection = .live }
+            return
+        }
         pendingTrade = newTrade
         if connection != .live || ContinuousClock.now >= nextRefresh {
             publishPending()

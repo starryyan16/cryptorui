@@ -86,3 +86,40 @@ import Testing
     session.stop()
     #expect(await iterator.next() == true)
 }
+
+@Test(.timeLimit(.minutes(1)))
+@MainActor func changesMarketWithoutCarryingOverPricesOrStartingWhilePaused() async throws {
+    let suite = "PriceIslandTests.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let (events, started) = AsyncStream.makeStream(of: MarketInstrument.self)
+    let (cancellations, stopped) = AsyncStream.makeStream(of: MarketInstrument.self)
+    let session = DesktopQuoteSession(defaults: defaults) { feed in
+        started.yield(feed.instrument)
+        await feed.follow(connect: { receive in
+            receive(Trade(id: 1, price: feed.instrument.base == "BTC" ? 60_000 : 1_600, time: .now))
+            try await Task.sleep(for: .seconds(30))
+        }, wait: { _ in throw CancellationError() })
+        if Task.isCancelled { stopped.yield(feed.instrument) }
+    }
+    defer { session.stop() }
+    var launches = events.makeAsyncIterator()
+    var stops = cancellations.makeAsyncIterator()
+    let spot = MarketInstrument(market: .spot, symbol: "ETHUSDT", base: "ETH", quote: "USDT",
+                                perpetual: false, delivery: nil, precision: 2)
+    session.start()
+    #expect(await launches.next() == .initial)
+    let oldFeed = session.feed
+    try #require(oldFeed.trade != nil)
+    session.select(spot)
+    #expect(session.feed !== oldFeed && session.feed.trade == nil && session.feed.history.samples.isEmpty)
+    #expect(await stops.next() == .initial)
+    #expect(await launches.next() == spot)
+    session.togglePause()
+    #expect(await stops.next() == spot)
+    session.select(.initial)
+    #expect(session.display.isPaused && session.display.trade(latest: oldFeed.trade) == nil)
+    #expect(DesktopQuoteSession(defaults: defaults).feed.instrument == .initial)
+    session.togglePause()
+    #expect(await launches.next() == .initial)
+}

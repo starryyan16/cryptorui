@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 swift build -c release
 binary_dir="$(swift build -c release --show-bin-path)"
-app="$PWD/dist/BTC 灵动岛.app"
+app="$PWD/dist/cryptorui灵动岛.app"
 icon_source="iOS/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 icon_dir="$(mktemp -d "${TMPDIR:-/tmp}/price-island-icon.XXXXXX")"
 trap 'rm -rf "$icon_dir"' EXIT

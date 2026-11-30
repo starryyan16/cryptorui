@@ -1,6 +1,6 @@
-# 在 iPhone 上看 BTCUSDT 永续合约
+# 在 iPhone 上使用 cryptorui灵动岛
 
-打开 App，点「开启」即可订阅 Binance U 本位 BTCUSDT 永续合约，并请求创建实时活动。等待首笔报价时，App 会显示连接状态。返回主屏幕后，可以在支持灵动岛的 iPhone 顶部查看报价，长按可展开查看成交时间。锁屏也可查看实时活动。最低系统版本为 iOS 18。
+打开 App，点当前交易对即可在 Binance 现货、U 本位合约和币本位合约中搜索。首次默认选择 BTCUSDT U 本位永续。点「开启」后显示该交易对的报价，回到主屏幕或锁屏后可以查看实时活动。最低系统版本为 iOS 18。
 
 ## 安装 iOS SDK
 
@@ -32,7 +32,7 @@ App 打开时通过 WebSocket 接收成交，默认模式下每约 2 秒把最�
 在项目根目录可运行以下命令，验证手机端报价状态、广播消息和现有行情实现。
 
 ```sh
-swiftc -swift-version 6 iOS/Shared/PerpetualQuote.swift iOS/Tests/QuoteStateChecks.swift -o /tmp/price-island-quote-check
+swiftc -swift-version 6 Sources/PriceIsland/BinanceMarket.swift iOS/Shared/PerpetualQuote.swift iOS/Tests/QuoteStateChecks.swift -o /tmp/price-island-quote-check
 /tmp/price-island-quote-check
 node --test iOS/Push/relay.test.mjs
 PRICE_ISLAND_LIVE_TEST=1 swift test

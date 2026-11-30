@@ -5,6 +5,8 @@ struct IslandAttributes: ActivityAttributes {
 
     let usesBroadcast: Bool
     let paused: Bool?
+    var instrument: MarketInstrument? = nil
 
     var isPaused: Bool { paused == true }
+    var marketInstrument: MarketInstrument { instrument ?? .initial }
 }

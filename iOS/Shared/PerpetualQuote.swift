@@ -20,9 +20,8 @@ struct PerpetualQuote: Codable, Hashable, Sendable {
         return value
     }
 
-    func formattedPrice(locale: Locale = .current) -> String {
-        guard let value = decimalPrice else { return "—" }
-        return value.formatted(.number.precision(.fractionLength(2)).locale(locale))
+    func formattedPrice(for instrument: MarketInstrument = .initial, locale: Locale = .current) -> String {
+        instrument.format(decimalPrice, locale: locale)
     }
 
     func supersedes(_ prior: Self) -> Bool {
@@ -42,8 +41,13 @@ struct PerpetualQuote: Codable, Hashable, Sendable {
     }
 
     func isRecent(at now: Date = .now) -> Bool {
+        canDisplay(at: now, allowOlder: false)
+    }
+
+    func canDisplay(at now: Date = .now, allowOlder: Bool) -> Bool {
         guard let deviceTradeDate else { return false }
-        return deviceTradeDate <= now.addingTimeInterval(5) && now < staleDate(usesBroadcast: false)
+        return deviceTradeDate <= now.addingTimeInterval(5)
+            && (allowOlder || now < staleDate(usesBroadcast: false))
     }
 }
 
@@ -87,8 +91,8 @@ enum ActivitySession {
 }
 
 extension PerpetualQuote {
-    static func latestFuturesTrade() async throws -> Self {
-        let url = URL(string: "https://fapi.binance.com/fapi/v1/trades?symbol=BTCUSDT&limit=1")!
+    static func latestTrade(for instrument: MarketInstrument = .initial, allowOlder: Bool = false) async throws -> Self {
+        let url = instrument.market.url("trades", symbol: instrument.symbol, limit: 1)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         let started = Date.now
@@ -100,10 +104,11 @@ extension PerpetualQuote {
         let clock = ExchangeClockSample(httpDate: http.value(forHTTPHeaderField: "Date"),
                                         cacheAge: http.value(forHTTPHeaderField: "Age"),
                                         started: started, received: received)
-        return try decodeLatestTrade(data, now: received, clock: clock)
+        return try decodeLatestTrade(data, now: received, clock: clock, allowOlder: allowOlder)
     }
 
-    static func decodeLatestTrade(_ data: Data, now: Date = .now, clock: ExchangeClockSample? = nil) throws -> Self {
+    static func decodeLatestTrade(_ data: Data, now: Date = .now, clock: ExchangeClockSample? = nil,
+                                  allowOlder: Bool = false) throws -> Self {
         struct RecentTrade: Decodable {
             let price: String
             let time: Int64
@@ -113,7 +118,9 @@ extension PerpetualQuote {
         var quote = Self(price: trade.price, tradeTime: trade.time)
         quote.exchangeClock = clock
         guard quote.decimalPrice != nil, let date = quote.deviceTradeDate else { throw URLError(.cannotParseResponse) }
-        guard quote.isRecent(at: now) else { throw QuoteFetchError.tradeAge(now.timeIntervalSince(date)) }
+        guard quote.canDisplay(at: now, allowOlder: allowOlder) else {
+            throw QuoteFetchError.tradeAge(now.timeIntervalSince(date))
+        }
         return quote
     }
 }
@@ -127,12 +134,13 @@ extension ActivitySession {
     static func refresh(
         id: String,
         currentID: () -> String?,
+        allowOlder: Bool = false,
         fetch: () async throws -> PerpetualQuote,
         publish: (PerpetualQuote) async -> Void
     ) async throws -> Bool {
         guard !Task.isCancelled, currentID() == id else { return false }
         let quote = try await fetch()
-        guard !Task.isCancelled, currentID() == id, quote.isRecent() else { return false }
+        guard !Task.isCancelled, currentID() == id, quote.canDisplay(allowOlder: allowOlder) else { return false }
         await publish(quote)
         return !Task.isCancelled
     }

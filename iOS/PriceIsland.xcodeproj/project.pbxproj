@@ -20,6 +20,9 @@
 		F1D06F6C7A89D515AE4AB77A /* QuoteFeed.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACC78652709A056834DD4C2A /* QuoteFeed.swift */; };
 		F5F53CD83BFD8C4B39782AC0 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 54DDBF85B49A438982C50F08 /* Foundation.framework */; };
 		F6D9B758E83E1B668F4BFC41 /* BinanceTradeStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25965EA2C98BC879D5A4626A /* BinanceTradeStream.swift */; };
+		9DEBEA592562E3891902A0CA /* BinanceMarket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DEBEA592562E3891902A0C1 /* BinanceMarket.swift */; };
+		9DEBEA592562E3891902A0CB /* MarketPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DEBEA592562E3891902A0C2 /* MarketPicker.swift */; };
+		9DEBEA592562E3891902A0CC /* BinanceMarket.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DEBEA592562E3891902A0C1 /* BinanceMarket.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -61,6 +64,8 @@
 		AEFD9F37A78E68CB39363900 /* Settings.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Settings.xcconfig; sourceTree = "<group>"; };
 		D0A0ABF4886CEEEA4B8A8539 /* PriceIslandPhoneApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PriceIslandPhoneApp.swift; sourceTree = "<group>"; };
 		E4E356906D4919DDA87E3910 /* PerpetualQuote.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PerpetualQuote.swift; sourceTree = "<group>"; };
+		9DEBEA592562E3891902A0C1 /* BinanceMarket.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BinanceMarket.swift; sourceTree = "<group>"; };
+		9DEBEA592562E3891902A0C2 /* MarketPicker.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MarketPicker.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -87,6 +92,8 @@
 			isa = PBXGroup;
 			children = (
 				25965EA2C98BC879D5A4626A /* BinanceTradeStream.swift */,
+				9DEBEA592562E3891902A0C1 /* BinanceMarket.swift */,
+				9DEBEA592562E3891902A0C2 /* MarketPicker.swift */,
 				ACC78652709A056834DD4C2A /* QuoteFeed.swift */,
 			);
 			name = Binance;
@@ -259,6 +266,8 @@
 				3A30CFFB61E203973E308EA7 /* PriceIslandPhoneApp.swift in Sources */,
 				64166BD59A27F12E7B5CB5F3 /* LiveActivityController.swift in Sources */,
 				F6D9B758E83E1B668F4BFC41 /* BinanceTradeStream.swift in Sources */,
+				9DEBEA592562E3891902A0CA /* BinanceMarket.swift in Sources */,
+				9DEBEA592562E3891902A0CB /* MarketPicker.swift in Sources */,
 				F1D06F6C7A89D515AE4AB77A /* QuoteFeed.swift in Sources */,
 				DE6BDF4CFD3F8DB1210AC005 /* PerpetualQuote.swift in Sources */,
 				228C83F46B55FB0FFE8F2B4A /* IslandAttributes.swift in Sources */,
@@ -271,6 +280,7 @@
 			files = (
 				E3B30B9777EC9F4CE6679E73 /* PriceIslandWidget.swift in Sources */,
 				C5CD3B3BF48F80AE2662D454 /* PerpetualQuote.swift in Sources */,
+				9DEBEA592562E3891902A0CC /* BinanceMarket.swift in Sources */,
 				5A7A96E8E6F517102E68A89F /* IslandAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -18,6 +18,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let quotes = DesktopQuoteSession()
     private let preferences = IslandPreferences()
     private var settings: NSWindow?
+    private var marketPicker: NSWindow?
     private var panel: NSPanel?
     private var hostingView: NSHostingView<IslandView>?
     private var statusItem: NSStatusItem?
@@ -84,9 +85,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupMenu() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.title = "₿"
-        item.button?.font = .systemFont(ofSize: 16, weight: .semibold)
-        item.button?.setAccessibilityLabel("BTC 灵动岛")
+        item.button?.image = NSImage(systemSymbolName: "chart.line.uptrend.xyaxis", accessibilityDescription: nil)
+        item.button?.setAccessibilityLabel("cryptorui灵动岛")
 
         let menu = NSMenu()
         let visibility = menu.addItem(withTitle: "隐藏灵动岛", action: #selector(toggleVisibility), keyEquivalent: "")
@@ -95,6 +95,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         details.target = self
         let pause = menu.addItem(withTitle: quotes.display.actionTitle, action: #selector(togglePause), keyEquivalent: "")
         pause.target = self
+        let market = menu.addItem(withTitle: "选择交易对…", action: #selector(openMarketPicker), keyEquivalent: "")
+        market.target = self
         let settings = menu.addItem(withTitle: "偏好设置…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(.separator())
@@ -119,7 +121,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         hostingView.pointerChanged = { [weak self] in self?.pointerChanged() }
         hostingView.sizingOptions = []
         panel.contentView = hostingView
-        panel.title = "BTC 灵动岛"
+        panel.title = "cryptorui灵动岛"
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = true
@@ -142,6 +144,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             pinned: expansion.pinned,
             toggleDetails: { [weak self] in self?.toggleDetails() },
             togglePause: { [weak self] in self?.togglePause() },
+            openMarketPicker: { [weak self] in self?.openMarketPicker() },
             openSettings: { [weak self] in self?.openSettings() },
             close: { [weak self] in self?.quit() },
             move: { [weak self] in self?.movePanel(translation: $0) },
@@ -193,7 +196,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             visible: screen.visibleFrame,
             topInset: screen.safeAreaInsets.top,
             anchor: savedScreen == nil ? nil : anchor,
-            showsChart: preferences.options.showsChart
+            showsChart: preferences.options.showsChart,
+            showsContractMetrics: quotes.feed.instrument.market != .spot
         )
         panel.setFrame(frame, display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }
@@ -256,7 +260,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "BTC 灵动岛偏好设置"
+            window.title = "cryptorui灵动岛偏好设置"
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: IslandSettingsView(
                 preferences: preferences,
@@ -269,6 +273,29 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         applyAppearance()
         NSApp.activate()
         settings?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func openMarketPicker() {
+        if let window = marketPicker, window.isVisible {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 495),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "cryptorui灵动岛"
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: MarketPicker(selected: quotes.feed.instrument) { [weak self, weak window] instrument in
+            guard let self else { return }
+            quotes.select(instrument)
+            hostingView?.rootView = islandView
+            placePanel()
+            window?.close()
+        } dismiss: { [weak window] in window?.close() })
+        window.center()
+        marketPicker = window
+        applyAppearance()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func resetPanelPosition() {
@@ -286,6 +313,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         panel?.appearance = appearance
         settings?.appearance = appearance
+        marketPicker?.appearance = appearance
     }
 }
 
