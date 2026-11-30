@@ -16,7 +16,9 @@ enum PriceIslandApp {
 @MainActor
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let quotes = DesktopQuoteSession()
+    private let preferences = IslandPreferences()
     private var launcher: NSWindow?
+    private var settings: NSWindow?
     private var panel: NSPanel?
     private var hostingView: NSHostingView<IslandView>?
     private var statusItem: NSStatusItem?
@@ -24,6 +26,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var detailsItem: NSMenuItem?
     private var pauseItem: NSMenuItem?
     private var expanded = false
+    private var expansion = IslandExpansion()
+    private var hoverTask: Task<Void, Never>?
     private var visible = true
     private let placementKey = "PriceIsland.panelAnchor"
     private var dragOffset: NSPoint?
@@ -35,6 +39,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        preferences.onChange = { [weak self] oldOptions in
+            guard let self else { return }
+            if oldOptions.appearance != preferences.options.appearance { applyAppearance() }
+            if oldOptions.expandsOnHover != preferences.options.expandsOnHover {
+                pointerChanged()
+                updateExpansion()
+            }
+            if oldOptions.showsChart != preferences.options.showsChart { placePanel() }
+        }
         showLauncher()
     }
 
@@ -44,13 +57,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === launcher else { return true }
         quit()
         return false
     }
 
     private func showLauncher() {
         let window = launcher ?? NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 304, height: 150),
+            contentRect: NSRect(x: 0, y: 0, width: 340, height: 150),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -67,12 +81,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             HStack {
                 Button("关闭") { [weak self] in self?.quit() }
                     .keyboardShortcut("q")
+                Button("偏好设置") { [weak self] in self?.openSettings() }
                 Spacer()
                 Button(panel == nil ? "开启" : "显示灵动岛") { [weak self] in self?.showQuotes() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
             }
-        }.padding(20).frame(width: 304, height: 150))
+        }.padding(20).frame(width: 340, height: 150))
         if launcher == nil { window.center() }
         launcher = window
         NSApp.activate()
@@ -89,6 +104,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         visible = true
         visibilityItem?.title = "隐藏灵动岛"
         placePanel()
+        pointerChanged()
     }
 
     @objc private func quit() {
@@ -101,6 +117,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func applicationWillTerminate(_ notification: Notification) {
         quotes.stop()
+        hoverTask?.cancel()
         launcher?.orderOut(nil)
         panel?.orderOut(nil)
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
@@ -115,10 +132,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let menu = NSMenu()
         let visibility = menu.addItem(withTitle: "隐藏灵动岛", action: #selector(toggleVisibility), keyEquivalent: "")
         visibility.target = self
-        let details = menu.addItem(withTitle: "展开行情", action: #selector(toggleDetails), keyEquivalent: "")
+        let details = menu.addItem(withTitle: "固定展开", action: #selector(toggleDetails), keyEquivalent: "")
         details.target = self
         let pause = menu.addItem(withTitle: quotes.display.actionTitle, action: #selector(togglePause), keyEquivalent: "")
         pause.target = self
+        let settings = menu.addItem(withTitle: "偏好设置…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
         menu.addItem(.separator())
         let close = menu.addItem(withTitle: "关闭并退出", action: #selector(quit), keyEquivalent: "q")
         close.target = self
@@ -137,7 +156,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             backing: .buffered,
             defer: false
         )
-        let hostingView = NSHostingView(rootView: islandView)
+        let hostingView = IslandHostingView(rootView: islandView)
+        hostingView.pointerChanged = { [weak self] in self?.pointerChanged() }
         hostingView.sizingOptions = []
         panel.contentView = hostingView
         panel.title = "BTC 灵动岛"
@@ -151,15 +171,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
         self.panel = panel
         self.hostingView = hostingView
+        applyAppearance()
     }
 
     private var islandView: IslandView {
         IslandView(
             feed: quotes.feed,
             display: quotes.display,
+            preferences: preferences,
             expanded: expanded,
+            pinned: expansion.pinned,
             toggleDetails: { [weak self] in self?.toggleDetails() },
             togglePause: { [weak self] in self?.togglePause() },
+            openSettings: { [weak self] in self?.openSettings() },
             close: { [weak self] in self?.quit() },
             move: { [weak self] in self?.movePanel(translation: $0) },
             finishMove: { [weak self] in self?.finishMovingPanel() }
@@ -168,6 +192,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     private func movePanel(translation: CGSize) {
         guard let panel else { return }
+        hoverTask?.cancel()
         let mouse = NSEvent.mouseLocation
         let offset = dragOffset ?? NSPoint(
             x: mouse.x - translation.width - panel.frame.minX,
@@ -190,6 +215,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let y = max(bounds.minY, min(anchor.y, bounds.maxY - 1))
         UserDefaults.standard.set([Double(x), Double(y)], forKey: placementKey)
         placePanel()
+        pointerChanged()
     }
 
     private func placePanel() {
@@ -207,7 +233,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             screen: screen.frame,
             visible: screen.visibleFrame,
             topInset: screen.safeAreaInsets.top,
-            anchor: savedScreen == nil ? nil : anchor
+            anchor: savedScreen == nil ? nil : anchor,
+            showsChart: preferences.options.showsChart
         )
         panel.setFrame(frame, display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }
@@ -221,15 +248,108 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     @objc private func toggleVisibility() {
         visible.toggle()
+        if !visible {
+            hoverTask?.cancel()
+            expansion.hovering = false
+            updateExpansion()
+        }
         visibilityItem?.title = visible ? "隐藏灵动岛" : "显示灵动岛"
         placePanel()
+        if visible { pointerChanged() }
     }
 
     @objc private func toggleDetails() {
         if !visible { toggleVisibility() }
-        expanded.toggle()
+        expansion.pinned.toggle()
+        detailsItem?.title = expansion.pinned ? "取消固定展开" : "固定展开"
+        updateExpansion(forceRedraw: true)
+    }
+
+    private func pointerChanged() {
+        hoverTask?.cancel()
+        guard let panel, panel.isVisible, dragOffset == nil else { return }
+        let inside = panel.frame.contains(NSEvent.mouseLocation)
+        guard inside != expansion.hovering else { return }
+        hoverTask = Task { [weak self, weak panel] in
+            do { try await Task.sleep(for: inside ? .milliseconds(110) : .milliseconds(190)) }
+            catch { return }
+            guard let self, let panel, panel.isVisible, dragOffset == nil,
+                  panel.frame.contains(NSEvent.mouseLocation) == inside else { return }
+            expansion.hovering = inside
+            updateExpansion()
+        }
+    }
+
+    private func updateExpansion(forceRedraw: Bool = false) {
+        let next = expansion.isExpanded(automatically: preferences.options.expandsOnHover)
+        let needsResize = next != expanded
+        guard needsResize || forceRedraw else { return }
+        expanded = next
         hostingView?.rootView = islandView
-        detailsItem?.title = expanded ? "收起行情" : "展开行情"
+        if needsResize { placePanel() }
+    }
+
+    @objc private func openSettings() {
+        if settings == nil {
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 618, height: 278),
+                styleMask: [.titled, .closable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "BTC 灵动岛偏好设置"
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: IslandSettingsView(
+                preferences: preferences,
+                resetPosition: { [weak self] in self?.resetPanelPosition() },
+                dismiss: { [weak window] in window?.close() }
+            ))
+            window.center()
+            settings = window
+        }
+        applyAppearance()
+        NSApp.activate()
+        settings?.makeKeyAndOrderFront(nil)
+    }
+
+    private func resetPanelPosition() {
+        UserDefaults.standard.removeObject(forKey: placementKey)
         placePanel()
+        pointerChanged()
+    }
+
+    private func applyAppearance() {
+        let appearance: NSAppearance?
+        switch preferences.options.appearance {
+        case .light: appearance = NSAppearance(named: .aqua)
+        case .dark: appearance = NSAppearance(named: .darkAqua)
+        case .system: appearance = nil
+        }
+        panel?.appearance = appearance
+        settings?.appearance = appearance
+    }
+}
+
+private final class IslandHostingView: NSHostingView<IslandView> {
+    var pointerChanged: (() -> Void)?
+    private var pointerArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointerArea { removeTrackingArea(pointerArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeAlways],
+                                  owner: self)
+        addTrackingArea(area)
+        pointerArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if event.trackingArea === pointerArea { pointerChanged?() }
+        else { super.mouseEntered(with: event) }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if event.trackingArea === pointerArea { pointerChanged?() }
+        else { super.mouseExited(with: event) }
     }
 }

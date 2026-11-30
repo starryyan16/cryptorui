@@ -107,7 +107,7 @@ func centersBelowTheMenuBarAndCameraHousing(expanded: Bool) {
     #expect(notched.maxY == 981)
     #expect(external.midX == screen.midX)
     #expect(external.maxY == 984)
-    #expect(notched.height == (expanded ? 143 : 36))
+    #expect(notched.height == (expanded ? 270 : 42))
 }
 
 @Test(arguments: [true, false])
@@ -135,6 +135,68 @@ func keepsDraggedPositionAcrossPanelSizes(expanded: Bool) {
     #expect(bottomLeft.minY == visible.minY)
     #expect(topRight.maxX == visible.maxX)
     #expect(topRight.maxY == screen.maxY - 45)
+}
+
+@Test(arguments: [true, false])
+func expandedPanelKeepsTheHoveredAreaInsideAtEveryEdge(showsChart: Bool) {
+    let screen = CGRect(x: -1_280, y: 200, width: 1_280, height: 832)
+    let visible = CGRect(x: -1_250, y: 260, width: 1_250, height: 730)
+    for x in [visible.minX, visible.midX, visible.maxX] {
+        for y in [visible.minY, visible.midY, visible.maxY] {
+            let anchor = CGPoint(x: x, y: y)
+            let compact = IslandLayout.frame(expanded: false, screen: screen, visible: visible,
+                                             topInset: 45, anchor: anchor)
+            let expanded = IslandLayout.frame(expanded: true, screen: screen, visible: visible,
+                                              topInset: 45, anchor: anchor, showsChart: showsChart)
+            #expect(expanded.contains(compact))
+        }
+    }
+}
+
+@Test func hoverExpansionRespectsPreferencesAndPinning() {
+    var state = IslandExpansion()
+    #expect(!state.isExpanded(automatically: true))
+    state.hovering = true
+    #expect(state.isExpanded(automatically: true))
+    #expect(!state.isExpanded(automatically: false))
+    state.pinned = true
+    state.hovering = false
+    #expect(state.isExpanded(automatically: true))
+    #expect(state.isExpanded(automatically: false))
+    state.pinned = false
+    #expect(!state.isExpanded(automatically: true))
+}
+
+@Test @MainActor func restoresDashboardPreferences() throws {
+    let name = "PriceIslandTests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let preferences = IslandPreferences(defaults: defaults)
+    #expect(preferences.options.expandsOnHover)
+    preferences.options.appearance = .dark
+    preferences.options.showsChart = false
+    preferences.options.expandsOnHover = false
+    preferences.options.showsCompactStatus = false
+    #expect(IslandPreferences(defaults: defaults).options == preferences.options)
+}
+
+@Test @MainActor func desktopFeedSamplesTradeHistoryWithoutChangingTheCurrentQuote() async {
+    let feed = QuoteFeed(recordsHistory: true)
+    func trade(_ id: Int64, _ seconds: Double) -> Trade {
+        Trade(id: id, price: Decimal(id), time: Date(timeIntervalSince1970: seconds))
+    }
+    await feed.follow(connect: { receive in
+        receive(trade(1, 100.1))
+        receive(trade(2, 100.9))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(feed.history.samples == [trade(2, 100.9)])
+        receive(trade(3, 110))
+        try await Task.sleep(for: .milliseconds(300))
+        receive(trade(4, 161))
+    }, wait: { _ in throw CancellationError() })
+    #expect(feed.trade == trade(4, 161))
+    #expect(feed.history.samples == [trade(3, 110), trade(4, 161)])
+    #expect(QuoteFeed().history.samples.isEmpty)
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["PRICE_ISLAND_LIVE_TEST"] == "1"))

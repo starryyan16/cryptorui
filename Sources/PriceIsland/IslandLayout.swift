@@ -2,9 +2,10 @@ import CoreGraphics
 
 enum IslandLayout {
     static func frame(expanded: Bool, screen: CGRect, visible: CGRect, topInset: CGFloat,
-                      anchor: CGPoint? = nil) -> CGRect {
-        let width: CGFloat = expanded ? 304 : 264
-        let height: CGFloat = expanded ? 143 : 36
+                      anchor: CGPoint? = nil, showsChart: Bool = true) -> CGRect {
+        let width = min(CGFloat(expanded ? 372 : 286), visible.width)
+        let expandedHeight: CGFloat = showsChart ? 270 : 190
+        let height = min(expanded ? expandedHeight : 42, visible.height)
         let availableTop = min(screen.maxY - topInset, visible.maxY)
         let x = (anchor?.x ?? screen.midX) - width / 2
         let top = anchor?.y ?? availableTop - 6

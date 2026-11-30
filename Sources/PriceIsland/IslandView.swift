@@ -1,185 +1,296 @@
 import SwiftUI
 
+extension IslandAppearance {
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .light: .light
+        case .dark: .dark
+        case .system: nil
+        }
+    }
+}
+
+struct IslandColors {
+    let scheme: ColorScheme
+    var background: Color { scheme == .dark ? Color(red: 0.10, green: 0.12, blue: 0.15) : Color(red: 0.94, green: 0.96, blue: 0.97) }
+    var surface: Color { scheme == .dark ? Color(red: 0.15, green: 0.17, blue: 0.20) : .white }
+    var line: Color { .primary.opacity(scheme == .dark ? 0.13 : 0.10) }
+    var teal: Color { scheme == .dark ? Color(red: 0.35, green: 0.82, blue: 0.74) : Color(red: 0.0, green: 0.42, blue: 0.38) }
+    var copper: Color { scheme == .dark ? Color(red: 1, green: 0.71, blue: 0.43) : Color(red: 0.64, green: 0.29, blue: 0.08) }
+}
+
+struct BitcoinMark: View {
+    let colors: IslandColors
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: "bitcoinsign")
+            .font(.system(size: size * 0.52, weight: .semibold))
+            .foregroundStyle(colors.copper)
+            .frame(width: size, height: size)
+            .background(colors.copper.opacity(0.13), in: RoundedRectangle(cornerRadius: size * 0.33))
+            .accessibilityHidden(true)
+    }
+}
+
 struct IslandView: View {
     let feed: QuoteFeed
     let display: QuoteDisplay
+    let preferences: IslandPreferences
     let expanded: Bool
+    let pinned: Bool
     let toggleDetails: () -> Void
     let togglePause: () -> Void
+    let openSettings: () -> Void
     let close: () -> Void
     let move: (CGSize) -> Void
     let finishMove: () -> Void
+
+    @Environment(\.colorScheme) private var systemScheme
     @GestureState private var dragging = false
 
-    private let surface = Color(red: 0.047, green: 0.055, blue: 0.071)
-    private let muted = Color(red: 0.68, green: 0.72, blue: 0.77)
-    private let gold = Color(red: 1, green: 0.73, blue: 0.31)
-    private let green = Color(red: 0.36, green: 0.86, blue: 0.62)
-
+    private var scheme: ColorScheme { preferences.options.appearance.colorScheme ?? systemScheme }
+    private var colors: IslandColors { IslandColors(scheme: scheme) }
     private var isLive: Bool { !display.isPaused && feed.connection == .live }
-    private var statusLabel: String { display.isPaused ? "已暂停" : feed.connection.label }
-    private var shownTrade: Trade? { display.trade(latest: feed.trade) }
-    private var priceText: String { shownTrade?.priceText() ?? "—" }
-    private var priceColor: Color { isLive ? .white : muted }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: expanded ? 22 : 18, style: .continuous)
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                Button(action: toggleDetails) {
-                    if expanded {
-                        expandedHeader
-                    } else {
-                        compactHeader
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(expanded ? "收起行情" : "展开 BTCUSDT U 本位永续合约行情")
-                .accessibilityValue(expanded ? statusLabel : "\(priceText) USDT，\(statusLabel)")
-
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(muted)
-                    .frame(width: 24, height: expanded ? 49 : 36)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 3)
-                        .updating($dragging) { _, active, _ in active = true }
-                        .onChanged { move($0.translation) })
-                    .onChange(of: dragging) { _, active in
-                        if !active { finishMove() }
-                    }
-                    .help("拖动可移动灵动岛")
-                    .accessibilityLabel("拖动可移动灵动岛")
-                    .padding(.trailing, 3)
-            }
-
-            if expanded {
-                Rectangle()
-                    .fill(.white.opacity(0.11))
-                    .frame(height: 1)
-                    .padding(.horizontal, 16)
-                    .accessibilityHidden(true)
-
-                quoteDetails
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(surface, in: shape)
-        .overlay(shape.strokeBorder(.white.opacity(0.16), lineWidth: 1).allowsHitTesting(false))
-        .preferredColorScheme(.dark)
+    private var status: String { display.isPaused ? "已暂停" : feed.connection.label }
+    private var trade: Trade? { display.trade(latest: feed.trade) }
+    private var price: String { trade?.priceText() ?? "—" }
+    private var samples: [Trade] {
+        guard let trade else { return [] }
+        return feed.history.samples.filter { $0.id <= trade.id }
     }
 
-    private var compactHeader: some View {
-        HStack(spacing: 8) {
-            bitcoinMark(size: 20)
-            Text("BTCUSDT 永续")
-                .font(.system(size: 11, weight: .semibold))
-                .fixedSize(horizontal: true, vertical: false)
-            Spacer(minLength: 4)
-            Text(priceText)
-                .font(.system(size: 14, weight: .semibold, design: .monospaced))
-                .foregroundStyle(priceColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            if isLive {
-                statusDot
-                    .padding(.leading, 3)
-            } else {
-                Text(statusLabel)
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: expanded ? 24 : 17)
+        VStack(spacing: 0) {
+            if expanded { dashboard } else { compact }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(.regularMaterial, in: shape)
+        .background(colors.background.opacity(0.90), in: shape)
+        .overlay { shape.strokeBorder(colors.line, lineWidth: 1).allowsHitTesting(false) }
+        .environment(\.colorScheme, scheme)
+        .tint(colors.teal)
+    }
+
+    private var compact: some View {
+        HStack(spacing: 2) {
+            Button(action: toggleDetails) {
+                HStack(spacing: 8) {
+                    BitcoinMark(colors: colors, size: 24)
+                    HStack(spacing: 5) {
+                        Text("BTCUSDT").fontWeight(.semibold)
+                        if preferences.options.showsContract {
+                            Text("永续").foregroundStyle(.secondary)
+                        }
+                    }
+                    .font(.system(size: 11))
+                    .fixedSize()
+                    Spacer(minLength: 4)
+                    Text(price)
+                        .font(.system(size: 15, weight: .semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if preferences.options.showsCompactStatus {
+                        statusIndicator(showText: !isLive)
+                    }
+                }
+                .padding(.leading, 8)
+                .frame(height: 42)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("展开 BTCUSDT U 本位永续合约行情")
+            .accessibilityValue("\(price) USDT，\(status)")
+            dragHandle
+        }
+        .padding(.trailing, 5)
+    }
+
+    private var dashboard: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 9) {
+                BitcoinMark(colors: colors, size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("BTCUSDT").font(.system(size: 14, weight: .semibold))
+                    Text("Binance U 本位永续")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                iconButton(pinned ? "pin.fill" : "pin",
+                           pinned ? "取消固定" : "固定展开", action: toggleDetails)
+                    .foregroundStyle(pinned ? colors.teal : .secondary)
+                iconButton("slider.horizontal.3", "偏好设置", action: openSettings)
+                dragHandle
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(display.isPaused ? "暂停时成交价" : "最新成交价")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    statusIndicator(showText: true)
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(price)
+                        .font(.system(size: 34, weight: .semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.65)
+                        .accessibilityIdentifier("dashboard-quote")
+                    Text("USDT").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 10)
+            .background(colors.surface.opacity(0.86), in: RoundedRectangle(cornerRadius: 13))
+            .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(colors.line).allowsHitTesting(false) }
+
+            if preferences.options.showsChart { trend }
+
+            Divider()
+            HStack(spacing: 10) {
+                if let time = trade?.time {
+                    Text("成交 \(time.formatted(.dateTime.hour().minute().second()))")
+                        .monospacedDigit()
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("等待首笔成交").font(.system(size: 10)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Button(display.actionTitle, action: togglePause)
+                Button("关闭", action: close)
+                    .help("关闭行情并退出 BTC 灵动岛")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 15)
+        .padding(.top, 12)
+        .padding(.bottom, 12)
+    }
+
+    private var trend: some View {
+        let points = samples
+        let values = points.map(\.price)
+        let change = points.count > 1 ? points.last.flatMap { last in
+            points.first.map { (last.price - $0.price) / $0.price }
+        } : nil
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text("近一分钟采样")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let change {
+                    Text((change > 0 ? "+" : "") + change.formatted(.percent.precision(.fractionLength(2))))
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(change < 0 ? colors.copper : colors.teal)
+                }
+            }
+            if points.count > 1 {
+                PriceTrace(samples: points, tint: colors.teal, grid: colors.line)
+                    .frame(height: 37)
+                    .accessibilityLabel("近一分钟采样价格走势")
+            } else {
+                Text("等待更多成交")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 37, maxHeight: 37)
+            }
+            HStack {
+                Text("低 \(format(values.min()))")
+                Spacer()
+                Text("高 \(format(values.max()))")
+            }
+            .monospacedDigit()
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 3)
+    }
+
+    private var dragHandle: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 25, height: expanded ? 32 : 42)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 3)
+                .updating($dragging) { _, active, _ in active = true }
+                .onChanged { move($0.translation) })
+            .onChange(of: dragging) { _, active in
+                if !active { finishMove() }
+            }
+            .help("拖动可移动灵动岛")
+            .accessibilityLabel("拖动可移动灵动岛")
+    }
+
+    private func iconButton(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .medium))
+                .frame(width: 22, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .accessibilityLabel(title)
+        .help(title)
+    }
+
+    private func statusIndicator(showText: Bool) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(isLive ? colors.teal : colors.copper).frame(width: 5, height: 5)
+                .accessibilityHidden(true)
+            if showText {
+                Text(status).font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(isLive ? colors.teal : .secondary)
                     .fixedSize()
             }
         }
-        .foregroundStyle(.white)
-        .padding(.leading, 12)
-        .frame(height: 36)
-        .contentShape(Rectangle())
     }
 
-    private var expandedHeader: some View {
-        HStack(spacing: 9) {
-            bitcoinMark(size: 29)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("BTCUSDT")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text("Binance · U 本位永续")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(muted)
+    private func format(_ value: Decimal?) -> String {
+        value?.formatted(.number.precision(.fractionLength(2))) ?? "—"
+    }
+}
+
+private struct PriceTrace: View {
+    let samples: [Trade]
+    let tint: Color
+    let grid: Color
+
+    var body: some View {
+        Canvas { context, size in
+            let values = samples.map { NSDecimalNumber(decimal: $0.price).doubleValue }
+            guard let low = values.min(), let high = values.max(), let newest = samples.last else { return }
+            let start = newest.time.addingTimeInterval(-60)
+            let points = zip(samples, values).map { sample, value in
+                CGPoint(x: size.width * sample.time.timeIntervalSince(start) / 60,
+                        y: size.height * (high == low ? 0.5 : 0.12 + 0.76 * (high - value) / (high - low)))
             }
-            Spacer()
-            HStack(spacing: 5) {
-                statusDot
-                Text(statusLabel)
-                    .font(.system(size: 10, weight: .semibold))
+            var baseline = Path()
+            baseline.move(to: CGPoint(x: 0, y: size.height - 1))
+            baseline.addLine(to: CGPoint(x: size.width, y: size.height - 1))
+            context.stroke(baseline, with: .color(grid), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            guard let first = points.first, let last = points.last else { return }
+            let trace = Path { path in
+                path.move(to: first)
+                path.addLines(points)
             }
-            .foregroundStyle(isLive ? green : muted)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(.white.opacity(0.07), in: Capsule())
-            Image(systemName: "chevron.up")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(muted)
-                .accessibilityHidden(true)
+            var fill = trace
+            fill.addLine(to: CGPoint(x: last.x, y: size.height))
+            fill.addLine(to: CGPoint(x: first.x, y: size.height))
+            fill.closeSubpath()
+            context.fill(fill, with: .color(tint.opacity(0.12)))
+            context.stroke(trace, with: .color(tint), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
         }
-        .padding(.leading, 16)
-        .frame(height: 49)
-        .contentShape(Rectangle())
-    }
-
-    private var quoteDetails: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(display.isPaused ? "暂停时成交价" : "最新成交价")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(muted)
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text(priceText)
-                    .font(.system(size: 29, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(priceColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Text("USDT")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(gold)
-            }
-            HStack {
-                if let time = shownTrade?.time {
-                    Text("成交时间 \(time.formatted(.dateTime.hour().minute().second()))")
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(muted)
-                }
-                Spacer()
-                Button(action: togglePause) {
-                    Label(display.actionTitle, systemImage: display.isPaused ? "play.fill" : "pause.fill")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                Button("关闭", action: close)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("关闭行情并退出 BTC 灵动岛")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.top, 9)
-        .accessibilityElement(children: .contain)
-    }
-
-    private func bitcoinMark(size: CGFloat) -> some View {
-        Text("₿")
-            .font(.system(size: size * 0.58, weight: .semibold))
-            .foregroundStyle(gold)
-            .frame(width: size, height: size)
-            .background(gold.opacity(0.15), in: Circle())
-            .accessibilityHidden(true)
-    }
-
-    private var statusDot: some View {
-        Circle()
-            .fill(isLive ? green : muted)
-            .frame(width: 6, height: 6)
-            .accessibilityHidden(true)
     }
 }

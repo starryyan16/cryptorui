@@ -18,9 +18,15 @@ final class QuoteFeed {
 
     private(set) var connection = Connection.connecting
     private(set) var trade: Trade?
+    private(set) var history = QuoteHistory()
+    private let recordsHistory: Bool
     @ObservationIgnored private var pendingTrade: Trade?
     @ObservationIgnored private var refresh: Task<Void, Never>?
     @ObservationIgnored private var nextRefresh = ContinuousClock.now
+
+    init(recordsHistory: Bool = false) {
+        self.recordsHistory = recordsHistory
+    }
 
     func follow(
         connect: @MainActor (@escaping @MainActor (Trade) -> Void) async throws -> Void = BinanceTradeStream.connect,
@@ -74,7 +80,22 @@ final class QuoteFeed {
         refresh = nil
         guard let pendingTrade else { return }
         trade = pendingTrade
+        if recordsHistory { history.append(pendingTrade) }
         self.pendingTrade = nil
         nextRefresh = ContinuousClock.now + .milliseconds(250)
+    }
+}
+
+struct QuoteHistory {
+    private(set) var samples: [Trade] = []
+
+    mutating func append(_ trade: Trade) {
+        if let last = samples.last, trade.id <= last.id || trade.time < last.time { return }
+        samples.removeAll { $0.time <= trade.time.addingTimeInterval(-60) }
+        if let last = samples.last,
+           floor(trade.time.timeIntervalSince1970) == floor(last.time.timeIntervalSince1970) {
+            samples.removeLast()
+        }
+        samples.append(trade)
     }
 }

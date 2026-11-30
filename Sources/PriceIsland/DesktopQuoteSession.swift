@@ -21,7 +21,7 @@ enum QuoteDisplay {
 
 @MainActor
 final class DesktopQuoteSession {
-    private(set) var feed = QuoteFeed()
+    private(set) var feed = QuoteFeed(recordsHistory: true)
     private(set) var display: QuoteDisplay
     private var task: Task<Void, Never>?
     private let defaults: UserDefaults
@@ -74,7 +74,7 @@ final class DesktopQuoteSession {
             defaults.removeObject(forKey: Self.pauseKey)
             display = .following
             // A canceled listener can finish asynchronously after the next connection starts.
-            feed = QuoteFeed()
+            feed = QuoteFeed(recordsHistory: true)
             start()
         } else {
             let trade = feed.trade
