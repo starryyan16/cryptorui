@@ -3,3 +3,4 @@
 /dist/
 /iOS/Local.xcconfig
 **/xcuserdata/
+/iOS/PriceIsland.xcodeproj/project.xcworkspace/contents.xcworkspacedata

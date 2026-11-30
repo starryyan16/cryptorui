@@ -47,18 +47,29 @@ final class LiveActivityController {
     }
 
     func update(from state: PerpetualQuote) async {
-        guard let activity, !isStopping,
-              state.isRecent(), state.tradeTime > activity.content.state.tradeTime else { return }
+        guard let activityID = activity?.id, !isStopping, state.isRecent() else { return }
+        await Self.updateActivity(id: activityID, with: state)
+    }
+
+    func stop() async {
+        guard let activityID = activity?.id, !isStopping else { return }
+        isStopping = true
+        await Self.endActivity(id: activityID)
+        activity = nil
+        isStopping = false
+        message = nil
+    }
+
+    // Resolve ActivityKit handles outside the main actor so only value types cross the boundary.
+    private nonisolated static func updateActivity(id: String, with state: PerpetualQuote) async {
+        guard let activity = QuoteActivity.activities.first(where: { $0.id == id }),
+              state.tradeTime > activity.content.state.tradeTime else { return }
         let deadline = state.staleDate(usesBroadcast: activity.attributes.usesBroadcast)
         await activity.update(ActivityContent(state: state, staleDate: deadline))
     }
 
-    func stop() async {
-        guard let activity, !isStopping else { return }
-        isStopping = true
+    private nonisolated static func endActivity(id: String) async {
+        guard let activity = QuoteActivity.activities.first(where: { $0.id == id }) else { return }
         await activity.end(nil, dismissalPolicy: .immediate)
-        self.activity = nil
-        isStopping = false
-        message = nil
     }
 }
