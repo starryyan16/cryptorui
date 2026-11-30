@@ -21,8 +21,9 @@ private struct ContractView: View {
     private var quote: PerpetualQuote {
         if let paused = island.pausedQuote { return paused }
         guard let trade = feed.trade else { return island.lastQuote }
-        return PerpetualQuote(price: trade.price.description,
-                              tradeTime: Int64((trade.time.timeIntervalSince1970 * 1_000).rounded()))
+        let quote = PerpetualQuote(price: trade.price.description,
+                                   tradeTime: Int64((trade.time.timeIntervalSince1970 * 1_000).rounded()))
+        return island.align(quote)
     }
 
     private var status: String {
@@ -75,6 +76,7 @@ private struct ContractView: View {
         .task(id: shouldStream) {
             guard shouldStream else { return }
             while !Task.isCancelled, island.isOn, island.pausedQuote == nil {
+                island.renewClockIfNeeded()
                 if feed.connection == .live { await island.update(quote) }
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
             }

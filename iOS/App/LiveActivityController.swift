@@ -18,6 +18,8 @@ final class LiveActivityController {
     private(set) var message: String?
     private(set) var refreshNotice: String?
     private var activityID: String?
+    private var exchangeClock: ExchangeClockSample?
+    @ObservationIgnored private var lastClockRetry: ContinuousClock.Instant?
     @ObservationIgnored private var attempts = OpeningQuoteAttempts()
     @ObservationIgnored private var openingFetch: Task<Void, Never>?
     @ObservationIgnored private var openingLease = UIBackgroundTaskIdentifier.invalid
@@ -65,12 +67,28 @@ final class LiveActivityController {
         activityID = activity.id
         usesBroadcast = activity.attributes.usesBroadcast
         lastQuote = activity.content.state
+        if let sample = lastQuote.exchangeClock, sample.isUsable() { exchangeClock = sample }
         pausedQuote = activity.attributes.isPaused ? lastQuote : nil
     }
 
     private func retryPlaceholderOnOpen(_ activity: QuoteActivity) {
-        guard !activity.attributes.isPaused, activity.content.state.date == nil else { return }
+        guard !activity.attributes.isPaused,
+              activity.content.state.date == nil || exchangeClock?.isUsable() != true else { return }
         fetchOpeningQuote(id: activity.id, source: "restore")
+    }
+
+    func align(_ quote: PerpetualQuote) -> PerpetualQuote {
+        guard quote.exchangeClock == nil, let exchangeClock, exchangeClock.isUsable() else { return quote }
+        var aligned = quote
+        aligned.exchangeClock = exchangeClock
+        return aligned
+    }
+
+    func renewClockIfNeeded() {
+        guard isOn, pausedQuote == nil, let activityID, openingFetch == nil,
+              exchangeClock?.isUsable() != true else { return }
+        if let lastClockRetry, lastClockRetry.duration(to: .now) < .seconds(60) { return }
+        fetchOpeningQuote(id: activityID, source: "clock")
     }
 
     func enterBackground() {
@@ -102,7 +120,8 @@ final class LiveActivityController {
 
     // Allow the first, bounded request to finish if the user immediately locks the phone.
     private func fetchOpeningQuote(id: String, source: String) {
-        guard openingFetch == nil, attempts.begin(id: id) else { return }
+        guard openingFetch == nil, source == "clock" || attempts.begin(id: id) else { return }
+        lastClockRetry = .now
         QuoteRefreshDiagnostic("started").record(source: source)
         openingLease = UIApplication.shared.beginBackgroundTask(withName: "Opening BTCUSDT quote") { [weak self] in
             guard self?.activityID == id else { return }
@@ -178,8 +197,11 @@ final class LiveActivityController {
         }
     }
 
-    func update(_ quote: PerpetualQuote, source: String = "stream") async {
-        guard isOn, pausedQuote == nil, let date = quote.date else { return }
+    func update(_ incoming: PerpetualQuote, source: String = "stream") async {
+        guard isOn, pausedQuote == nil else { return }
+        if let sample = incoming.exchangeClock, sample.isUsable() { exchangeClock = sample }
+        let quote = align(incoming)
+        guard let date = quote.deviceTradeDate else { return }
         let age = Date().timeIntervalSince(date)
         guard quote.isRecent() else {
             if lastQuote.date == nil, lastQuote.problem != "成交时间异常", let activityID {
@@ -193,7 +215,7 @@ final class LiveActivityController {
         guard let activityID else { return }
         let outcome = await Self.updateActivity(id: activityID, with: lastQuote)
         if !Task.isCancelled, self.activityID == activityID {
-            QuoteRefreshDiagnostic(outcome, ageSeconds: age).record(source: source)
+            QuoteRefreshDiagnostic(outcome, ageSeconds: age, clockOffsetSeconds: quote.exchangeClock?.offset).record(source: source)
         }
     }
 
@@ -303,7 +325,8 @@ private enum BackgroundQuoteRefresh {
                     fetch: { try await PerpetualQuote.latestFuturesTrade() },
                     publish: { quote in
                         let outcome = await LiveActivityController.updateActivity(id: id, with: quote)
-                        QuoteRefreshDiagnostic(outcome, ageSeconds: quote.date.map { Date().timeIntervalSince($0) }).record(source: "background")
+                        QuoteRefreshDiagnostic(outcome, ageSeconds: quote.deviceTradeDate.map { Date().timeIntervalSince($0) },
+                                               clockOffsetSeconds: quote.exchangeClock?.offset).record(source: "background")
                     }
                 )
             } catch {

@@ -5,6 +5,7 @@ struct PerpetualQuote: Codable, Hashable, Sendable {
     let price: String?
     let tradeTime: Int64?
     var problem: String? = nil
+    var exchangeClock: ExchangeClockSample? = nil
     static let connecting = Self(price: nil, tradeTime: nil)
 
     var date: Date? {
@@ -25,18 +26,50 @@ struct PerpetualQuote: Codable, Hashable, Sendable {
     }
 
     func supersedes(_ prior: Self) -> Bool {
-        if let tradeTime { return tradeTime > (prior.tradeTime ?? 0) }
+        if let tradeTime {
+            if tradeTime == prior.tradeTime { return exchangeClock != nil && prior.exchangeClock == nil }
+            return tradeTime > (prior.tradeTime ?? 0)
+        }
         return prior.date == nil && problem != nil && problem != prior.problem
     }
 
+    /// Absolute exchange tradeTime remains unchanged for display and ordering.
+    var deviceTradeDate: Date? { date?.addingTimeInterval(-(exchangeClock?.offset ?? 0)) }
+
     func staleDate(usesBroadcast: Bool, now: Date = .now) -> Date {
-        guard let date else { return now.addingTimeInterval(15) }
-        return date.addingTimeInterval(usesBroadcast ? 90 : 15)
+        guard let deviceTradeDate else { return now.addingTimeInterval(15) }
+        return deviceTradeDate.addingTimeInterval(usesBroadcast ? 90 : 15)
     }
 
     func isRecent(at now: Date = .now) -> Bool {
-        guard let date else { return false }
-        return date <= now.addingTimeInterval(5) && now < staleDate(usesBroadcast: false)
+        guard let deviceTradeDate else { return false }
+        return deviceTradeDate <= now.addingTimeInterval(5) && now < staleDate(usesBroadcast: false)
+    }
+}
+
+/// An HTTPS Date header has one-second resolution. The request midpoint estimates
+/// when the response was timestamped; Age accounts for time spent in an HTTP cache.
+struct ExchangeClockSample: Codable, Hashable, Sendable {
+    let offset: TimeInterval  // exchange time minus local device time
+    let sampledAt: Date
+
+    init?(httpDate: String?, cacheAge: String?, started: Date, received: Date) {
+        guard let httpDate else { return nil }
+        let roundTrip = received.timeIntervalSince(started)
+        guard (0...10).contains(roundTrip) else { return nil }
+        guard let age = Int(cacheAge ?? "0"), age >= 0 else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        guard let serverDate = formatter.date(from: httpDate) else { return nil }
+        let midpoint = started.addingTimeInterval(roundTrip / 2)
+        offset = serverDate.addingTimeInterval(Double(age) + 0.5).timeIntervalSince(midpoint)
+        sampledAt = received
+    }
+
+    func isUsable(at now: Date = .now) -> Bool {
+        (0..<30 * 60).contains(now.timeIntervalSince(sampledAt))
     }
 }
 
@@ -56,22 +89,30 @@ enum ActivitySession {
 extension PerpetualQuote {
     static func latestFuturesTrade() async throws -> Self {
         let url = URL(string: "https://fapi.binance.com/fapi/v1/trades?symbol=BTCUSDT&limit=1")!
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        let started = Date.now
         let (data, response) = try await URLSession.shared.data(for: request)
+        let received = Date.now
         guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         guard http.statusCode == 200 else { throw QuoteFetchError.http(http.statusCode) }
-        return try decodeLatestTrade(data)
+        guard http.url?.scheme == "https", http.url?.host == url.host else { throw URLError(.badServerResponse) }
+        let clock = ExchangeClockSample(httpDate: http.value(forHTTPHeaderField: "Date"),
+                                        cacheAge: http.value(forHTTPHeaderField: "Age"),
+                                        started: started, received: received)
+        return try decodeLatestTrade(data, now: received, clock: clock)
     }
 
-    static func decodeLatestTrade(_ data: Data, now: Date = .now) throws -> Self {
+    static func decodeLatestTrade(_ data: Data, now: Date = .now, clock: ExchangeClockSample? = nil) throws -> Self {
         struct RecentTrade: Decodable {
             let price: String
             let time: Int64
         }
         let trades = try JSONDecoder().decode([RecentTrade].self, from: data)
         guard let trade = trades.last else { throw URLError(.cannotParseResponse) }
-        let quote = Self(price: trade.price, tradeTime: trade.time)
-        guard quote.decimalPrice != nil, let date = quote.date else { throw URLError(.cannotParseResponse) }
+        var quote = Self(price: trade.price, tradeTime: trade.time)
+        quote.exchangeClock = clock
+        guard quote.decimalPrice != nil, let date = quote.deviceTradeDate else { throw URLError(.cannotParseResponse) }
         guard quote.isRecent(at: now) else { throw QuoteFetchError.tradeAge(now.timeIntervalSince(date)) }
         return quote
     }
@@ -107,10 +148,12 @@ struct QuoteRefreshDiagnostic {
     var httpStatus: Int?
     var urlError: Int?
     var ageSeconds: Double?
+    var clockOffsetSeconds: Double?
 
-    init(_ outcome: String, ageSeconds: Double? = nil) {
+    init(_ outcome: String, ageSeconds: Double? = nil, clockOffsetSeconds: Double? = nil) {
         self.outcome = outcome
         self.ageSeconds = ageSeconds
+        self.clockOffsetSeconds = clockOffsetSeconds
     }
 
     init(error: any Error) {
@@ -139,10 +182,17 @@ struct QuoteRefreshDiagnostic {
     }
 
     func record(source: String, defaults: UserDefaults = .standard) {
+        // Keep the first healthy stream result; new errors, recoveries and background
+        // runs remain observable without writing preferences on every trading tick.
+        if source == "stream", outcome == "submitted" || outcome == "already_current",
+           let prior = defaults.dictionary(forKey: "priceIsland.lastQuoteRefresh"),
+           prior["source"] as? String == source,
+           ["submitted", "already_current"].contains(prior["outcome"] as? String ?? "") { return }
         var fields: [String: Any] = ["time": Date.now.timeIntervalSince1970, "source": source, "outcome": outcome]
         fields["httpStatus"] = httpStatus
         fields["urlError"] = urlError
         fields["ageSeconds"] = ageSeconds
+        fields["clockOffsetSeconds"] = clockOffsetSeconds
         defaults.set(fields, forKey: "priceIsland.lastQuoteRefresh")
     }
 }

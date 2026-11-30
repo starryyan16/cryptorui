@@ -87,6 +87,33 @@ enum QuoteStateChecks {
             precondition(PerpetualQuote(price: invalid, tradeTime: 1).formattedPrice() == "—")
         }
         let recent = Data(#"[{"time":1700000000123,"price":"91317.1000"}]"#.utf8)
+        precondition(state.exchangeClock == nil)
+        let serverDateHeader = "Tue, 14 Nov 2023 22:13:20 GMT"
+        let serverMidpoint = Date(timeIntervalSince1970: 1_700_000_000.5)
+        for skew in [-65.0, 7.554446, 120.0] {
+            let deviceMidpoint = serverMidpoint.addingTimeInterval(-skew)
+            let start = deviceMidpoint.addingTimeInterval(-0.1)
+            let end = deviceMidpoint.addingTimeInterval(0.1)
+            let anchor = ExchangeClockSample(httpDate: serverDateHeader, cacheAge: nil, started: start, received: end)!
+            precondition(abs(anchor.offset - skew) < 0.001)
+            let adjusted = try PerpetualQuote.decodeLatestTrade(recent, now: end, clock: anchor)
+            precondition(adjusted.isRecent(at: end) && adjusted.tradeTime == state.tradeTime)
+            precondition(adjusted.date == date && adjusted.supersedes(state))
+            precondition(abs(adjusted.staleDate(usesBroadcast: false).timeIntervalSince(date) - (15 - skew)) < 0.001)
+            let decoded = try JSONDecoder().decode(PerpetualQuote.self, from: JSONEncoder().encode(adjusted))
+            precondition(decoded == adjusted)
+            precondition(!anchor.isUsable(at: end.addingTimeInterval(1_800)))
+            precondition((try? PerpetualQuote.decodeLatestTrade(recent, now: end.addingTimeInterval(16), clock: anchor)) == nil)
+            let future = Data(#"[{"time":1700000007000,"price":"91317.10"}]"#.utf8)
+            precondition((try? PerpetualQuote.decodeLatestTrade(future, now: end, clock: anchor)) == nil)
+            let cached = ExchangeClockSample(httpDate: serverDateHeader, cacheAge: "45", started: start, received: end)!
+            precondition((try? PerpetualQuote.decodeLatestTrade(recent, now: end, clock: cached)) == nil)
+        }
+        QuoteRefreshDiagnostic("submitted").record(source: "stream", defaults: defaults)
+        QuoteRefreshDiagnostic("already_current").record(source: "stream", defaults: defaults)
+        precondition(defaults.dictionary(forKey: "priceIsland.lastQuoteRefresh")?["outcome"] as? String == "submitted")
+        QuoteRefreshDiagnostic("activity_not_listed").record(source: "stream", defaults: defaults)
+        precondition(defaults.dictionary(forKey: "priceIsland.lastQuoteRefresh")?["outcome"] as? String == "activity_not_listed")
         let backgroundQuote = try PerpetualQuote.decodeLatestTrade(recent, now: date)
         precondition(backgroundQuote == state)
         for data in ["[]", #"[{"time":1700000000123,"price":"0"}]"#, #"[{"time":1700000000123,"price":"1x"}]"#] {
