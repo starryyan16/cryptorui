@@ -45,11 +45,11 @@ struct PriceIslandWidget: Widget {
                     .foregroundStyle(gold)
                     .accessibilityLabel("BTC 永续，\(statusText(context))")
             } compactTrailing: {
-                Text(context.state.formattedPrice())
+                Text(context.state.date == nil ? statusText(context) : context.state.formattedPrice())
                     .font(.caption2.bold()).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .foregroundStyle(context.isStale ? Color.secondary : .white)
-                    .accessibilityLabel("\(context.state.formattedPrice()) USDT")
+                    .accessibilityLabel(context.state.date == nil ? statusText(context) : "\(context.state.formattedPrice()) USDT")
             } minimal: {
                 Image(systemName: statusIcon(context))
                     .foregroundStyle(gold)
@@ -61,20 +61,24 @@ struct PriceIslandWidget: Widget {
 
     private func statusIcon(_ context: ActivityViewContext<IslandAttributes>) -> String {
         if context.attributes.isPaused { return "pause.fill" }
+        if context.state.date == nil { return "clock" }
         return context.isStale ? "clock" : "bitcoinsign.circle.fill"
     }
 
     private func statusText(_ context: ActivityViewContext<IslandAttributes>) -> String {
         if context.attributes.isPaused { return "已暂停" }
+        if context.state.date == nil { return context.isStale ? "暂未收到行情" : "连接中" }
         return context.isStale ? "待更新" : "最新成交"
     }
 
     private func quoteTime(_ context: ActivityViewContext<IslandAttributes>) -> some View {
         HStack(spacing: 6) {
-            if context.attributes.isPaused || context.isStale {
+            if context.attributes.isPaused || context.state.date == nil || context.isStale {
                 Label(statusText(context), systemImage: statusIcon(context)).foregroundStyle(gold)
             }
-            Text("成交于 \(context.state.date.formatted(date: .omitted, time: .standard))")
+            if let date = context.state.date {
+                Text("成交于 \(date.formatted(date: .omitted, time: .standard))")
+            }
         }
         .font(.caption)
         .foregroundStyle(.secondary)

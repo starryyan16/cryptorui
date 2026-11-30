@@ -48,6 +48,14 @@ final class DesktopQuoteSession {
         }
     }
 
+    func enable() {
+        if display.isPaused {
+            togglePause()
+        } else {
+            start()
+        }
+    }
+
     func start() {
         guard !display.isPaused, task == nil else { return }
         task = Task { [follow, feed] in

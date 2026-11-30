@@ -2,32 +2,77 @@ import Foundation
 
 @main
 enum QuoteStateChecks {
-    static func main() throws {
+    static func main() async throws {
         let json = Data(#"{"price":"91317.1000","tradeTime":1700000000123}"#.utf8)
         let state = try JSONDecoder().decode(PerpetualQuote.self, from: json)
         precondition(state.formattedPrice(locale: Locale(identifier: "en_US")) == "91,317.10")
-        precondition(state.date == Date(timeIntervalSince1970: 1_700_000_000.123))
-        precondition(state.staleDate(usesBroadcast: true) == state.date.addingTimeInterval(90))
-        precondition(state.isRecent(at: state.date.addingTimeInterval(14.99)))
-        precondition(!state.isRecent(at: state.date.addingTimeInterval(15)))
-        precondition(!state.isRecent(at: state.date.addingTimeInterval(-6)))
+        let date = Date(timeIntervalSince1970: 1_700_000_000.123)
+        precondition(state.date == date)
+        precondition(state.staleDate(usesBroadcast: true) == date.addingTimeInterval(90))
+        precondition(state.isRecent(at: date.addingTimeInterval(14.99)))
+        precondition(!state.isRecent(at: date.addingTimeInterval(15)))
+        precondition(!state.isRecent(at: date.addingTimeInterval(-6)))
         let encoded = try JSONEncoder().encode(state)
         let fields = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
         precondition(fields?["price"] as? String == "91317.1000")
         precondition(fields?["tradeTime"] as? Int64 == 1_700_000_000_123)
-        let suite = "price-island-pause-test-" + UUID().uuidString
+        let suite = "price-island-power-test-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        precondition(DisplayPause.load(from: defaults) == nil)
-        let frozen = DisplayPause(quote: state)
-        frozen.save(to: defaults)
-        precondition(DisplayPause.load(from: defaults)?.quote == state)
-        DisplayPause(quote: nil).save(to: defaults)
-        precondition(DisplayPause.load(from: defaults) == DisplayPause(quote: nil))
-        DisplayPause.clear(from: defaults)
-        precondition(DisplayPause.load(from: defaults) == nil)
+        defaults.set(Data("{}".utf8), forKey: "priceIsland.displayPause")
+        precondition(ActivitySession.restoredID(in: ["old-paused"], defaults: defaults) == nil)
+        ActivitySession.store("new-session", defaults: defaults)
+        precondition(ActivitySession.restoredID(in: ["new-session"], defaults: defaults) == "new-session")
+        precondition(ActivitySession.restoredID(in: ["foreign-activity"], defaults: defaults) == nil)
+        ActivitySession.store(nil, defaults: defaults)
+        precondition(ActivitySession.restoredID(in: ["new-session"], defaults: defaults) == nil)
+        let initial = PerpetualQuote.connecting
+        precondition(initial.date == nil && initial.formattedPrice() == "—")
+        precondition(!initial.isRecent(at: date))
+        precondition(initial.staleDate(usesBroadcast: false, now: date) == date.addingTimeInterval(15))
+        let roundtrip = try JSONDecoder().decode(PerpetualQuote.self, from: JSONEncoder().encode(initial))
+        precondition(roundtrip == initial)
+        precondition(ActivitySession.permitsLocalRefresh(paused: false, broadcasts: false))
+        precondition(!ActivitySession.permitsLocalRefresh(paused: true, broadcasts: false))
+        precondition(!ActivitySession.permitsLocalRefresh(paused: true, broadcasts: true))
+        precondition(!ActivitySession.permitsLocalRefresh(paused: false, broadcasts: true))
+        var currentID: String? = "open"
+        var received: PerpetualQuote?
+        let liveQuote = PerpetualQuote(price: "123.5", tradeTime: Int64(Date().timeIntervalSince1970 * 1000))
+        var accepted = try await ActivitySession.refresh(id: "open", currentID: { currentID },
+            fetch: { liveQuote }, publish: { received = $0 })
+        precondition(accepted && received == liveQuote)
+        received = nil
+        accepted = try await ActivitySession.refresh(id: "open", currentID: { currentID },
+            fetch: { currentID = "reopened"; return liveQuote }, publish: { received = $0 })
+        precondition(!accepted && received == nil)
+        accepted = try await ActivitySession.refresh(id: "closed", currentID: { nil },
+            fetch: { fatalError("Closed session must never fetch") }, publish: { _ in fatalError() })
+        precondition(!accepted)
+        accepted = try await ActivitySession.refresh(id: "reopened", currentID: { currentID },
+            fetch: { state }, publish: { _ in fatalError("Outdated quote reached the widget") })
+        precondition(!accepted)
+        let expired = Task { @MainActor in
+            try await ActivitySession.refresh(id: "open", currentID: { "open" }, fetch: {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return liveQuote
+            }, publish: { _ in fatalError("An expired task must not publish") })
+        }
+        let completedAfterExpiration = try await expired.value
+        precondition(!completedAfterExpiration)
         for invalid in ["", "-1", "0", "120xyz"] {
             precondition(PerpetualQuote(price: invalid, tradeTime: 1).formattedPrice() == "—")
+        }
+        let recent = Data(#"[{"time":1700000000123,"price":"91317.1000"}]"#.utf8)
+        let backgroundQuote = try PerpetualQuote.decodeLatestTrade(recent, now: date)
+        precondition(backgroundQuote == state)
+        for data in ["[]", #"[{"time":1700000000123,"price":"0"}]"#, #"[{"time":1700000000123,"price":"1x"}]"#] {
+            precondition((try? PerpetualQuote.decodeLatestTrade(Data(data.utf8), now: date)) == nil)
+        }
+        precondition((try? PerpetualQuote.decodeLatestTrade(recent, now: date.addingTimeInterval(16))) == nil)
+        if ProcessInfo.processInfo.environment["PRICE_ISLAND_LIVE_TEST"] == "1" {
+            let fresh = try await PerpetualQuote.latestFuturesTrade()
+            precondition(fresh.isRecent() && fresh.formattedPrice() != "—")
         }
         print("iPhone quote payload, precision and freshness checks passed")
     }

@@ -6,6 +6,7 @@ struct IslandView: View {
     let expanded: Bool
     let toggleDetails: () -> Void
     let togglePause: () -> Void
+    let close: () -> Void
 
     private let surface = Color(red: 0.047, green: 0.055, blue: 0.071)
     private let muted = Color(red: 0.68, green: 0.72, blue: 0.77)
@@ -133,6 +134,10 @@ struct IslandView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                Button("关闭", action: close)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("关闭行情并退出 BTC 灵动岛")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
