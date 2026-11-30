@@ -6,6 +6,8 @@
   <string>BTC 灵动岛</string>
   <key>CFBundleExecutable</key>
   <string>PriceIsland</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>local.priceisland.app</string>
   <key>CFBundleName</key>

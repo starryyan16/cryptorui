@@ -64,30 +64,25 @@ import Testing
 }
 
 @Test(.timeLimit(.minutes(1)))
-@MainActor func launchWaitsForEnableThenStopCancelsSubscription() async throws {
+@MainActor func launchStartsOnlyOneSubscriptionAndStopCancelsIt() async throws {
     let suite = "PriceIslandTests.\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
 
     let (events, result) = AsyncStream.makeStream(of: Bool.self)
+    var connections = 0
     let session = DesktopQuoteSession(defaults: defaults) { _ in
+        connections += 1
         result.yield(true)
         try? await Task.sleep(for: .seconds(30))
         result.yield(Task.isCancelled)
         result.finish()
     }
-    // Even a previously paused installation must be able to start with one explicit click.
-    session.togglePause()
-    var calls = 0
-    let restored = DesktopQuoteSession(defaults: defaults) { _ in calls += 1 }
-    await Task.yield()
-    #expect(calls == 0)
-    #expect(restored.display.isPaused)
-
     var iterator = events.makeAsyncIterator()
-    session.enable()
+    session.start()
+    session.start()
     #expect(await iterator.next() == true)
-    #expect(!session.display.isPaused)
+    #expect(connections == 1)
     session.stop()
     #expect(await iterator.next() == true)
 }

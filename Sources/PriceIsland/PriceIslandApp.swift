@@ -14,10 +14,9 @@ enum PriceIslandApp {
 }
 
 @MainActor
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+private final class AppDelegate: NSObject, NSApplicationDelegate {
     private let quotes = DesktopQuoteSession()
     private let preferences = IslandPreferences()
-    private var launcher: NSWindow?
     private var settings: NSWindow?
     private var panel: NSPanel?
     private var hostingView: NSHostingView<IslandView>?
@@ -48,56 +47,17 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             }
             if oldOptions.showsChart != preferences.options.showsChart { placePanel() }
         }
-        showLauncher()
+        showQuotes()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        showLauncher()
+        showQuotes()
         return false
-    }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard sender === launcher else { return true }
-        quit()
-        return false
-    }
-
-    private func showLauncher() {
-        let window = launcher ?? NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 340, height: 150),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "BTC 灵动岛"
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        window.contentView = NSHostingView(rootView: VStack(alignment: .leading, spacing: 8) {
-            Text("BTCUSDT 永续")
-                .font(.system(size: 21, weight: .semibold))
-            Text("Binance · U 本位合约")
-                .foregroundStyle(.secondary)
-            Spacer()
-            HStack {
-                Button("关闭") { [weak self] in self?.quit() }
-                    .keyboardShortcut("q")
-                Button("偏好设置") { [weak self] in self?.openSettings() }
-                Spacer()
-                Button(panel == nil ? "开启" : "显示灵动岛") { [weak self] in self?.showQuotes() }
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
-            }
-        }.padding(20).frame(width: 340, height: 150))
-        if launcher == nil { window.center() }
-        launcher = window
-        NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
     }
 
     private func showQuotes() {
-        launcher?.orderOut(nil)
         if panel == nil {
-            quotes.enable()
+            quotes.start()
             setupMenu()
             setupPanel()
         }
@@ -118,7 +78,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func applicationWillTerminate(_ notification: Notification) {
         quotes.stop()
         hoverTask?.cancel()
-        launcher?.orderOut(nil)
         panel?.orderOut(nil)
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
     }
