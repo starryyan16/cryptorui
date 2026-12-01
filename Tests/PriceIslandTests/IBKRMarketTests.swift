@@ -2,6 +2,18 @@ import Foundation
 import Testing
 @testable import PriceIsland
 
+@Test func ibkrPermissionNoticeLinksToOfficialSetupAndPricing() {
+    let setup = IBKRMarket.marketDataAPISetupPage
+    let pricing = IBKRMarket.marketDataPricingPage
+    for url in [setup, pricing] {
+        #expect(url.scheme == "https")
+        #expect(url.host == "www.interactivebrokers.com")
+        #expect(url.query == nil)
+    }
+    #expect(setup.lastPathComponent == "market-data-api-acknowledgement-794571755")
+    #expect(pricing.lastPathComponent == "market-data-pricing.php")
+}
+
 @Test func ibkrListingKeepsContractAndExchangeAcrossSavedSelections() throws {
     let listing = try JSONDecoder().decode(IBKRMarket.Listing.self, from: Data("""
         {"id":265598,"symbol":"AAPL","name":"APPLE INC","exchange":"NASDAQ"}

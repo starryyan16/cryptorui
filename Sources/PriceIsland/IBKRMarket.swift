@@ -32,6 +32,8 @@ enum IBKRMarket {
     static let defaultPort = 7497
     static let setupPage = URL(string: "https://www.interactivebrokers.com/campus/trading-lessons/installing-configuring-tws-for-the-api/")!
     static let sdkPage = URL(string: "https://www.interactivebrokers.com/docs/tws-api/doc/install-the-tws-api-on-mac-os-linux")!
+    static let marketDataAPISetupPage = URL(string: "https://www.interactivebrokers.com/support/faq/content/market-data-api-acknowledgement-794571755")!
+    static let marketDataPricingPage = URL(string: "https://www.interactivebrokers.com/en/pricing/market-data-pricing.php")!
     static let newYork = TimeZone(identifier: "America/New_York")!
 
     struct Listing: Decodable {

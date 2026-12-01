@@ -15,6 +15,27 @@ struct IBKRPickerResults: View {
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var validatedPort: Int? { Int(input).flatMap { (1...65_535).contains($0) ? $0 : nil } }
 
+    private var marketDataNotice: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("实时行情和日 K").font(.caption.weight(.semibold))
+            Text("在 IBKR 客户门户确认「市场数据 API 声明」，并订阅支持 TWS API 的美股 L1 行情。")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("权限不足时，仍可能收到延迟报价。")
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Link("开通步骤", destination: IBKRMarket.marketDataAPISetupPage)
+                Link("套餐和费用", destination: IBKRMarket.marketDataPricingPage)
+            }
+        }
+        .font(.caption)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("ibkr-market-data-notice")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -27,6 +48,8 @@ struct IBKRPickerResults: View {
                 .buttonStyle(.borderless)
                 .font(.caption)
             }
+            marketDataNotice
+
             if settings {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("登录 TWS 或 IB Gateway，启用本机 API，并保留「只读 API」。")
