@@ -11,6 +11,10 @@ struct PriceAlertsView: View {
     @State private var errorMessage: String?
     @State private var saving = false
 
+    #if os(macOS)
+    @AppStorage(MacPriceAlertTimer.enabledKey) private var clockTimerEnabled = false
+    #endif
+
     private var target: Decimal? { PriceAlert.parseTarget(input) }
 
     var body: some View {
@@ -52,6 +56,11 @@ struct PriceAlertsView: View {
                 }
             }
 
+            #if os(macOS)
+            Toggle("到价后启动 5 秒计时器", isOn: $clockTimerEnabled)
+                .accessibilityIdentifier("price-alert-clock-timer")
+                .help("运行「\(MacPriceAlertTimer.shortcutName)」快捷指令，由 Mac 时钟响铃。")
+            #endif
             Divider()
             VStack(alignment: .leading, spacing: 4) {
                 Text("我的提醒").font(.headline)

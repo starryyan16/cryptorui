@@ -151,6 +151,9 @@ final class PriceAlertNotifications: NSObject, UNUserNotificationCenterDelegate 
     }
 
     static func send(_ alert: PriceAlert, _ price: Decimal) {
+        #if os(macOS)
+        MacPriceAlertTimer.startIfEnabled()
+        #endif
         let content = UNMutableNotificationContent()
         content.title = "\(alert.instrument.symbol) 价格提醒"
         content.body = "\(alert.instrument.subtitle) · \(alert.direction.title) \(alert.targetText) \(alert.instrument.quote)，当前成交价 \(alert.instrument.format(price)) \(alert.instrument.quote)"

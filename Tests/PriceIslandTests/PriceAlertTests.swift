@@ -80,3 +80,26 @@ import Testing
     #expect(feed.trade?.price == 101)
     #expect(observed == [106])
 }
+
+@Test @MainActor func runsClockShortcutOnceForAnEnabledPriceAlert() throws {
+    let suite = "PriceAlertTests.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var commands: [[String]] = []
+    let run = { (arguments: [String]) in commands.append(arguments) }
+    let alerts = PriceAlerts(defaults: defaults) { _, _ in
+        MacPriceAlertTimer.startIfEnabled(defaults: defaults, launch: run)
+    }
+
+    alerts.add(for: .initial, target: 100, direction: .above, reference: nil)
+    alerts.observe(101, for: .initial)
+    #expect(commands.isEmpty)
+
+    defaults.set(true, forKey: MacPriceAlertTimer.enabledKey)
+    alerts.add(for: .initial, target: 110, direction: .above, reference: nil)
+    alerts.observe(109, for: .initial)
+    #expect(commands.isEmpty)
+    alerts.observe(110, for: .initial)
+    alerts.observe(111, for: .initial)
+    #expect(commands == [["run", "cryptorui 到价计时器"]])
+}
