@@ -35,6 +35,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settings: NSWindow?
     private var marketPicker: NSWindow?
     private var alertWindow: NSWindow?
+    private var positionWindow: NSWindow?
+    private let positions = ManualPositions()
     private let alerts = PriceAlerts.shared
     private let watch = MarketNewsWatch()
     private var panel: NSPanel?
@@ -124,6 +126,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         market.target = self
         let priceAlerts = menu.addItem(withTitle: "价格提醒…", action: #selector(openAlerts), keyEquivalent: "")
         priceAlerts.target = self
+        let position = menu.addItem(withTitle: "仓位盈亏…", action: #selector(openPosition), keyEquivalent: "")
+        position.target = self
         let settings = menu.addItem(withTitle: "偏好设置…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(.separator())
@@ -168,12 +172,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             display: quotes.display,
             preferences: preferences,
             watch: watch,
+            positions: positions,
             expanded: expanded && visible,
             pinned: expansion.pinned,
             toggleDetails: { [weak self] in self?.toggleDetails() },
             togglePause: { [weak self] in self?.togglePause() },
             openMarketPicker: { [weak self] in self?.openMarketPicker() },
             openAlerts: { [weak self] in self?.openAlerts() },
+            openPosition: { [weak self] in self?.openPosition() },
             openSettings: { [weak self] in self?.openSettings() },
             close: { [weak self] in self?.quit() },
             move: { [weak self] in self?.movePanel(translation: $0) },
@@ -227,7 +233,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             anchor: savedScreen == nil ? nil : anchor,
             showsChart: preferences.options.showsChart,
             showsMarketDetails: quotes.feed.instrument.market != .spot,
-            showsNews: preferences.options.showsNews && !quotes.feed.instrument.market.isStock
+            showsNews: preferences.options.showsNews && !quotes.feed.instrument.market.isStock,
+            showsPosition: positions.position(for: quotes.feed.instrument) != nil
         )
         panel.setFrame(frame, display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }
@@ -341,6 +348,35 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    @objc private func openPosition() {
+        if let positionWindow, positionWindow.isVisible {
+            NSApp.activate()
+            positionWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        let instrument = quotes.feed.instrument
+        let height: CGFloat = instrument.market.isContract ? 315 : 235
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: height),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "cryptorui 灵动岛"
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ManualPositionEditor(
+            instrument: instrument,
+            position: positions.position(for: instrument),
+            save: { [weak self, weak window] position in
+                self?.positions.save(position, for: instrument)
+                self?.placePanel()
+                window?.close()
+            },
+            dismiss: { [weak window] in window?.close() }
+        ))
+        window.center()
+        positionWindow = window
+        applyAppearance()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
     @objc private func openMarketPicker() {
         if let window = marketPicker, window.isVisible {
             window.makeKeyAndOrderFront(nil)
@@ -353,6 +389,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         window.contentView = NSHostingView(rootView: MarketPicker(selected: quotes.feed.instrument) { [weak self, weak window] instrument in
             guard let self else { return }
             alertWindow?.close()
+            positionWindow?.close()
             quotes.select(instrument)
             hostingView?.rootView = islandView
             placePanel()
@@ -382,6 +419,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         settings?.appearance = appearance
         marketPicker?.appearance = appearance
         alertWindow?.appearance = appearance
+        positionWindow?.appearance = appearance
     }
 }
 

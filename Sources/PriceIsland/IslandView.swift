@@ -42,12 +42,14 @@ struct IslandView: View {
     let display: QuoteDisplay
     let preferences: IslandPreferences
     let watch: MarketNewsWatch
+    let positions: ManualPositions
     let expanded: Bool
     let pinned: Bool
     let toggleDetails: () -> Void
     let togglePause: () -> Void
     let openMarketPicker: () -> Void
     let openAlerts: () -> Void
+    let openPosition: () -> Void
     let openSettings: () -> Void
     let close: () -> Void
     let move: (CGSize) -> Void
@@ -72,6 +74,20 @@ struct IslandView: View {
     private var trade: Trade? { display.trade(latest: feed.trade) }
     private var instrument: MarketInstrument { feed.instrument }
     private var price: String { instrument.format(trade?.price) }
+    private var position: ManualPosition? { positions.position(for: instrument) }
+    private var valuation: ManualPosition.Valuation? { position?.value(at: trade?.price, market: instrument.market) }
+
+    private var positionAmount: String {
+        guard let amount = valuation?.profitLoss else { return "—" }
+        let digits = instrument.market == .coinFutures ? 8 : 4
+        let formatted = amount.formatted(.number.precision(.fractionLength(2...digits)))
+        return "\(amount > 0 ? "+" : "")\(formatted) \(instrument.positionCurrency)"
+    }
+
+    private var positionColor: Color {
+        guard let amount = valuation?.profitLoss, amount != 0 else { return .secondary }
+        return amount > 0 ? colors.teal : colors.copper
+    }
     private var samples: [Trade] {
         guard let trade else { return [] }
         return feed.history.samples.filter { $0.id <= trade.id }
@@ -109,11 +125,18 @@ struct IslandView: View {
                     }
                     .font(.system(size: 11))
                     Spacer(minLength: 4)
-                    Text(price)
-                        .font(.system(size: 15, weight: .semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(price)
+                            .font(.system(size: 15, weight: .semibold))
+                        if position != nil {
+                            Text("盈亏 \(positionAmount)")
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(positionColor)
+                        }
+                    }
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     if preferences.options.showsCompactStatus {
                         statusIndicator(showText: !isLive)
                     }
@@ -124,7 +147,8 @@ struct IslandView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("展开 \(instrument.symbol) \(instrument.subtitle) 行情")
-            .accessibilityValue("\(price) \(instrument.quote)，\(status)")
+            .accessibilityValue("\(price) \(instrument.quote)，\(status)" +
+                                (position == nil ? "" : "，未实现盈亏 \(positionAmount)"))
             dragHandle
         }
         .padding(.trailing, 5)
@@ -174,6 +198,7 @@ struct IslandView: View {
                 iconButton(pinned ? "pin.fill" : "pin",
                            pinned ? "取消固定" : "固定展开", action: toggleDetails)
                     .foregroundStyle(pinned ? colors.teal : .secondary)
+                iconButton("chart.bar.xaxis", "仓位盈亏", action: openPosition)
                 iconButton("bell", "价格提醒", action: openAlerts)
                 iconButton("slider.horizontal.3", "偏好设置", action: openSettings)
                 dragHandle
@@ -202,6 +227,8 @@ struct IslandView: View {
             .padding(.vertical, 10)
             .background(colors.surface.opacity(0.86), in: RoundedRectangle(cornerRadius: 13))
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(colors.line).allowsHitTesting(false) }
+
+            if let position { positionRow(position) }
 
             if preferences.options.showsChart {
                 MarketHistoryChart(instrument: instrument, active: !display.isPaused, history: candleHistory) {
@@ -244,6 +271,48 @@ struct IslandView: View {
         .padding(.horizontal, 15)
         .padding(.top, 12)
         .padding(.bottom, 12)
+    }
+
+    private func positionRow(_ position: ManualPosition) -> some View {
+        Button(action: openPosition) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("未实现盈亏").font(.caption.weight(.semibold))
+                    Spacer()
+                    if let valuation {
+                        let percentage = valuation.returnOnCapital
+                        let roi = (percentage > 0 ? "+" : "") +
+                            percentage.formatted(.percent.precision(.fractionLength(2)))
+                        Text("\(positionAmount)  ·  \(roi)")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(positionColor)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    } else {
+                        Text("等待有效报价").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                HStack(spacing: 5) {
+                    if instrument.market.isContract {
+                        Text("\(position.side.title) \(position.leverage.formatted())×")
+                    }
+                    Text("入场 \(instrument.format(position.entryPrice))")
+                    Spacer()
+                    Text("按成交价估算")
+                    Image(systemName: "chevron.right").accessibilityHidden(true)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            .padding(.vertical, 7)
+            .padding(.horizontal, 10)
+            .background(colors.surface.opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("position-profit-loss")
+        .help("编辑仓位")
     }
 
     private var trend: some View {
