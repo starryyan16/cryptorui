@@ -30,6 +30,15 @@
 	<array>
 		<string>fetch</string>
 	</array>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>在达到你设定的目标价时响铃，并测试响铃。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>从同一网络上已配对的 Mac 读取 IBKR 美股行情。</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>PriceIslandBroadcastChannel</key>

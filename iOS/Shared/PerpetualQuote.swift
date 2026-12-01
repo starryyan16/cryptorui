@@ -6,6 +6,7 @@ struct PerpetualQuote: Codable, Hashable, Sendable {
     let tradeTime: Int64?
     var problem: String? = nil
     var exchangeClock: ExchangeClockSample? = nil
+    var stockStatus: String? = nil
     static let connecting = Self(price: nil, tradeTime: nil)
 
     var date: Date? {
@@ -26,10 +27,15 @@ struct PerpetualQuote: Codable, Hashable, Sendable {
 
     func supersedes(_ prior: Self) -> Bool {
         if let tradeTime {
-            if tradeTime == prior.tradeTime { return exchangeClock != nil && prior.exchangeClock == nil }
+            if tradeTime == prior.tradeTime {
+                return (exchangeClock != nil && prior.exchangeClock == nil)
+                    || (stockStatus != nil && (stockStatus != prior.stockStatus || price != prior.price))
+            }
             return tradeTime > (prior.tradeTime ?? 0)
         }
-        return prior.date == nil && problem != nil && problem != prior.problem
+        guard prior.date == nil else { return false }
+        if stockStatus != nil, decimalPrice != nil { return price != prior.price || stockStatus != prior.stockStatus }
+        return problem != nil && problem != prior.problem
     }
 
     /// Absolute exchange tradeTime remains unchanged for display and ordering.
@@ -45,7 +51,7 @@ struct PerpetualQuote: Codable, Hashable, Sendable {
     }
 
     func canDisplay(at now: Date = .now, allowOlder: Bool) -> Bool {
-        guard let deviceTradeDate else { return false }
+        guard let deviceTradeDate else { return allowOlder && stockStatus != nil && decimalPrice != nil }
         return deviceTradeDate <= now.addingTimeInterval(5)
             && (allowOlder || now < staleDate(usesBroadcast: false))
     }

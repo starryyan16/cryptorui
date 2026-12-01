@@ -21,12 +21,10 @@ final class QuoteFeed {
     private(set) var connection = Connection.connecting
     private(set) var trade: Trade?
     private(set) var history = QuoteHistory()
-    #if os(macOS)
     private(set) var stockSnapshot: StockSnapshot?
     private(set) var stockError: HithinkFinanceError?
     private(set) var ibkrError: IBKRMarketError?
     var stockErrorText: String? { stockError?.text ?? ibkrError?.text }
-    #endif
     let instrument: MarketInstrument
     private let recordsHistory: Bool
     @ObservationIgnored private var pendingTrade: Trade?
@@ -43,7 +41,6 @@ final class QuoteFeed {
         wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onTrade: (@MainActor (Trade) -> Void)? = nil
     ) async {
-        #if os(macOS)
         if instrument.market.isStock, connect == nil {
             await followStockSnapshots(
                 load: instrument.market == .usStocks ? IBKRMarket.snapshot : HithinkFinance.snapshot,
@@ -51,7 +48,6 @@ final class QuoteFeed {
             )
             return
         }
-        #endif
         let connectToMarket = connect ?? { try await BinanceTradeStream.connect(to: self.instrument, receive: $0) }
         let snapshot = connect == nil && recordsHistory ? Task { [weak self, instrument] in
             guard let trade = try? await BinanceTradeStream.snapshot(for: instrument),
@@ -83,7 +79,6 @@ final class QuoteFeed {
         }
     }
 
-    #if os(macOS)
     func followStockSnapshots(
         load: (MarketInstrument) async throws -> StockSnapshot = HithinkFinance.snapshot,
         wait: @MainActor (Duration) async throws -> Void,
@@ -130,7 +125,6 @@ final class QuoteFeed {
             do { try await wait(delay) } catch { return }
         }
     }
-    #endif
 
     private func receive(_ newTrade: Trade, onTrade: (@MainActor (Trade) -> Void)?) {
         if let last = pendingTrade ?? trade, newTrade.id <= last.id {

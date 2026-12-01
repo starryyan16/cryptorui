@@ -32,9 +32,8 @@ final class CandleHistory {
         } catch {
             guard !Task.isCancelled, instrumentID == instrument.id else { return }
             series[interval, default: Series()].failed = true
-            #if os(macOS)
-            series[interval, default: Series()].failureMessage = (error as? IBKRMarketError)?.text
-            #endif
+            series[interval, default: Series()].failureMessage =
+                (error as? IBKRMarketError)?.text ?? (error as? HithinkFinanceError)?.text
         }
     }
 }

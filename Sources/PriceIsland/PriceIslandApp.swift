@@ -105,6 +105,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
         alerts.setMonitoring(false)
         watch.setActive(false)
         quotes.stop()
+        IBKRRelayServer.shared.stop()
         hoverTask?.cancel()
         panel?.orderOut(nil)
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }

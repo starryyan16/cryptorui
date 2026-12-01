@@ -60,12 +60,14 @@ struct PriceAlertsView: View {
             Toggle("到价后启动 5 秒计时器", isOn: $clockTimerEnabled)
                 .accessibilityIdentifier("price-alert-clock-timer")
                 .help("运行「\(MacPriceAlertTimer.shortcutName)」快捷指令，由 Mac 时钟响铃。")
+            #elseif canImport(AlarmKit)
+            if #available(iOS 26.0, *) { MobileAlarmControls() }
             #endif
             Divider()
             VStack(alignment: .leading, spacing: 4) {
                 Text("我的提醒").font(.headline)
                 #if os(iOS)
-                Text("后台仅在 iOS 安排刷新时检查价格。")
+                Text("后台仅在系统安排刷新时检查价格。")
                     .font(.caption).foregroundStyle(.secondary)
                 #endif
                 if !alerts.monitoring {

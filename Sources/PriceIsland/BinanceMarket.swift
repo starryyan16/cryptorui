@@ -146,9 +146,6 @@ struct MarketInstrument: Codable, Hashable, Identifiable, Sendable {
     static func saved(in defaults: UserDefaults = .standard) -> Self {
         guard let data = defaults.data(forKey: storageKey),
               let saved = try? JSONDecoder().decode(Self.self, from: data) else { return .initial }
-        #if os(iOS)
-        if saved.market.isStock { return .initial }
-        #endif
         return saved
     }
 

@@ -1,5 +1,7 @@
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 struct StockPickerResults: View {
     let query: String
@@ -80,6 +82,7 @@ struct StockPickerResults: View {
                 SecureField("输入同花顺 API Key", text: $key)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("hithink-api-key")
+                #if os(macOS)
                 Button("粘贴密钥") {
                     if let value = HithinkFinance.sanitizedKey(NSPasteboard.general.string(forType: .string)) {
                         key = value
@@ -88,6 +91,17 @@ struct StockPickerResults: View {
                         keyMessage = "剪贴板中没有有效的 API Key。"
                     }
                 }
+                #else
+                PasteButton(payloadType: String.self) { values in
+                    if let value = HithinkFinance.sanitizedKey(values.first) {
+                        key = value
+                        keyMessage = nil
+                    } else {
+                        keyMessage = "剪贴板中没有有效的 API Key。"
+                    }
+                }
+                .labelStyle(.iconOnly)
+                #endif
             }
             HStack {
                 Button("保存并连接", action: saveKey)

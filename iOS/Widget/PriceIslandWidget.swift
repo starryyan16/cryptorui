@@ -82,13 +82,16 @@ struct PriceIslandWidget: Widget {
     private func statusText(_ context: ActivityViewContext<IslandAttributes>) -> String {
         if context.attributes.isPaused { return "已暂停" }
         if let problem = context.state.problem { return problem }
+        if let stockStatus = context.state.stockStatus {
+            return context.isStale && stockStatus == "实时" ? "待更新" : stockStatus
+        }
         if context.state.date == nil { return context.isStale ? "暂未收到行情" : "连接中" }
         return context.isStale ? "待更新" : "最新成交"
     }
 
     private func quoteTime(_ context: ActivityViewContext<IslandAttributes>) -> some View {
         HStack(spacing: 6) {
-            if context.attributes.isPaused || context.state.date == nil || context.isStale {
+            if context.attributes.isPaused || context.state.date == nil || context.isStale || context.state.stockStatus != nil {
                 Label(statusText(context), systemImage: statusIcon(context)).foregroundStyle(gold)
             }
             if let date = context.state.date {

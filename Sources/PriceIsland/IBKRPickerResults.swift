@@ -1,11 +1,20 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 struct IBKRPickerResults: View {
     @Binding var query: String
     let selected: MarketInstrument
     let select: (MarketInstrument) -> Void
 
+    #if os(macOS)
     @AppStorage(IBKRMarket.portKey) private var port = IBKRMarket.defaultPort
+    @State private var relay = IBKRRelayServer.shared
+    #else
+    @State private var pairingError: String?
+    private var port: Int { IBKRMarket.configuredPort }
+    #endif
     @State private var settings = false
     @State private var input = ""
     @State private var retry = 0
@@ -42,7 +51,9 @@ struct IBKRPickerResults: View {
                 Text("Interactive Brokers · USD").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("连接设置") {
+                    #if os(macOS)
                     input = String(port)
+                    #endif
                     settings.toggle()
                 }
                 .buttonStyle(.borderless)
@@ -51,6 +62,7 @@ struct IBKRPickerResults: View {
             marketDataNotice
 
             if settings {
+                #if os(macOS)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("登录 TWS 或 IB Gateway，启用本机 API，并保留「只读 API」。")
                     HStack {
@@ -82,6 +94,10 @@ struct IBKRPickerResults: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                sharingControls
+                #else
+                mobileConnection
+                #endif
             }
 
             if term.isEmpty {
@@ -124,11 +140,81 @@ struct IBKRPickerResults: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 self.error = error as? IBKRMarketError ?? .unavailable
+                #if os(macOS)
                 if self.error == .missingSDK || self.error == .gateway {
                     input = String(port)
                     settings = true
                 }
+                #else
+                if self.error == .pairing || self.error == .relay { settings = true }
+                #endif
             }
         }
     }
+
+    #if os(macOS)
+    private var sharingControls: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("与同一网络的 iPad 共享 IBKR 行情").font(.caption.weight(.semibold))
+            Text("仅提供证券搜索、报价和日 K。共享关闭或 Mac 退出后，旧共享码会失效。")
+                .foregroundStyle(.secondary)
+            HStack {
+                if let code = relay.code {
+                    Button("复制共享码") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(code, forType: .string)
+                    }
+                    Button("停止共享") { relay.stop() }
+                } else {
+                    Button(relay.starting ? "正在启动…" : "开启行情共享") { relay.start(port: port) }
+                        .disabled(relay.starting)
+                }
+            }
+            if relay.failed { Text("行情共享启动失败").foregroundStyle(.secondary) }
+        }
+        .font(.caption)
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    #else
+    private var mobileConnection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("连接 Mac 上的 IBKR 行情共享").font(.headline)
+            Text("在同一网络的 Mac 上打开「美股 → 连接设置」，开启行情共享并复制共享码。")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            SecureField("粘贴 Mac 共享码", text: $input)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .accessibilityIdentifier("ibkr-pairing-code")
+            HStack {
+                Button("保存并连接") {
+                    let code = input.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard IBKRRelayPairing(code: code) != nil else { return }
+                    do {
+                        try IBKRRelayPairing.credential.save(code)
+                        input = ""
+                        pairingError = nil
+                        settings = false
+                        retry += 1
+                        if term.isEmpty { query = "AAPL" }
+                    } catch {
+                        pairingError = "无法保存共享码"
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(IBKRRelayPairing(code: input) == nil)
+                if let host = IBKRRelayPairing.saved()?.host {
+                    Text(host).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            if let pairingError { Text(pairingError).foregroundStyle(.secondary) }
+        }
+        .font(.caption)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+    }
+    #endif
 }

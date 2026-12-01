@@ -14,7 +14,7 @@ enum IBKRQuoteStatus: String, Decodable, Sendable {
 }
 
 enum IBKRMarketError: String, Error {
-    case missingSDK, gateway, permission, noQuote, unavailable
+    case missingSDK, gateway, permission, noQuote, unavailable, pairing, relay
 
     var text: String {
         switch self {
@@ -23,6 +23,8 @@ enum IBKRMarketError: String, Error {
         case .permission: "IBKR 尚未授权此行情或历史数据"
         case .noQuote: "IBKR 暂无有效成交行情"
         case .unavailable: "暂时无法加载 IBKR 数据"
+        case .pairing: "请输入 Mac 当前的 IBKR 行情共享码"
+        case .relay: "无法连接 Mac。检查本地网络权限、Wi-Fi 和 Mac 行情共享状态。"
         }
     }
 }
@@ -83,7 +85,7 @@ enum IBKRMarket {
         let error: String?
     }
 
-    static func instruments(matching query: String, port: Int) async throws -> [MarketInstrument] {
+    static func instruments(matching query: String, port: Int = configuredPort) async throws -> [MarketInstrument] {
         let listings: [Listing] = try await load("search", argument: query, port: port)
         var seen: Set<String> = []
         return listings.compactMap(\.instrument).filter { seen.insert($0.id).inserted }
@@ -125,19 +127,26 @@ enum IBKRMarket {
         return String(id)
     }
 
+    #if os(macOS)
+    static var pythonExecutable: URL {
+        let environment = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/cryptorui/IBKR/bin/python3")
+        return FileManager.default.isExecutableFile(atPath: environment.path)
+            ? environment : URL(fileURLWithPath: "/usr/bin/python3")
+    }
+    #endif
+
     private static func load<Value: Decodable & Sendable>(
         _ operation: String, argument: String, port: Int
     ) async throws -> Value {
+        #if os(macOS)
         guard (1...65_535).contains(port),
               let bridge = Bundle.main.url(forResource: "ibkr_market", withExtension: "py") else {
             throw IBKRMarketError.unavailable
         }
         let data = try await Task.detached(priority: .utility) {
-            let python = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Application Support/cryptorui/IBKR/bin/python3")
             let process = Process()
-            process.executableURL = FileManager.default.isExecutableFile(atPath: python.path)
-                ? python : URL(fileURLWithPath: "/usr/bin/python3")
+            process.executableURL = pythonExecutable
             process.arguments = ["-E", bridge.path, String(port), operation, argument]
             let output = Pipe()
             process.standardOutput = output
@@ -148,6 +157,10 @@ enum IBKRMarket {
             guard process.terminationStatus == 0 else { throw IBKRMarketError.unavailable }
             return data
         }.value
+        #else
+        guard let pairing = IBKRRelayPairing.saved() else { throw IBKRMarketError.pairing }
+        let data = try await pairing.load(operation: operation, argument: argument)
+        #endif
         try Task.checkCancellation()
         let reply = try JSONDecoder().decode(Reply<Value>.self, from: data)
         guard let result = reply.data else {

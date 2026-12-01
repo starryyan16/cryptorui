@@ -87,7 +87,7 @@ final class LiveActivityController {
     }
 
     func renewClockIfNeeded() {
-        guard isOn, pausedQuote == nil, let activityID, openingFetch == nil,
+        guard !instrument.market.isStock, isOn, pausedQuote == nil, let activityID, openingFetch == nil,
               exchangeClock?.isUsable() != true else { return }
         if let lastClockRetry, lastClockRetry.duration(to: .now) < .seconds(60) { return }
         fetchOpeningQuote(id: activityID, source: "clock")
@@ -160,7 +160,7 @@ final class LiveActivityController {
         openingFetch = Task { [instrument] in
             defer { if activityID == id { finishOpeningFetch() } }
             do {
-                let quote = try await PerpetualQuote.latestTrade(for: instrument, allowOlder: true)
+                let quote = try await MobileMarketQuote.latest(for: instrument, allowOlder: true)
                 guard !Task.isCancelled, activityID == id, pausedQuote == nil else { return }
                 await update(quote, source: source, allowOlder: true)
             } catch {
@@ -169,7 +169,7 @@ final class LiveActivityController {
                 diagnostic.record(source: source)
                 // A working socket may already have supplied the opening price.
                 guard lastQuote.date == nil else { return }
-                lastQuote.problem = diagnostic.problemLabel
+                lastQuote.problem = (error as? IBKRMarketError)?.text ?? (error as? HithinkFinanceError)?.text ?? diagnostic.problemLabel
                 await Self.updateActivity(id: id, with: lastQuote)
             }
         }
@@ -231,8 +231,7 @@ final class LiveActivityController {
         guard isOn, pausedQuote == nil, !Task.isCancelled else { return }
         if let sample = incoming.exchangeClock, sample.isUsable() { exchangeClock = sample }
         let quote = align(incoming)
-        guard let date = quote.deviceTradeDate else { return }
-        let age = Date().timeIntervalSince(date)
+        let age = quote.deviceTradeDate.map { Date.now.timeIntervalSince($0) }
         guard quote.canDisplay(allowOlder: allowOlder) else {
             if lastQuote.date == nil, lastQuote.problem != "成交时间异常", let activityID {
                 lastQuote.problem = "成交时间异常"
@@ -366,9 +365,9 @@ private enum BackgroundQuoteRefresh {
                 success = try await ActivitySession.refresh(
                     id: id, currentID: { activeActivity()?.id },
                     allowOlder: true,
-                    fetch: { try await PerpetualQuote.latestTrade(for: instrument, allowOlder: true) },
+                    fetch: { try await MobileMarketQuote.latest(for: instrument, allowOlder: true) },
                     publish: { quote in
-                        if quote.isRecent(), let price = quote.decimalPrice {
+                        if MobileMarketQuote.canTriggerAlert(quote), let price = quote.decimalPrice {
                             PriceAlerts.shared.observe(price, for: instrument, tradedAt: quote.deviceTradeDate)
                         }
                         let outcome = await LiveActivityController.updateActivity(id: id, with: quote)
@@ -381,7 +380,7 @@ private enum BackgroundQuoteRefresh {
                     let diagnostic = QuoteRefreshDiagnostic(error: error)
                     diagnostic.record(source: "background")
                     var placeholder = PerpetualQuote.connecting
-                    placeholder.problem = diagnostic.problemLabel
+                    placeholder.problem = (error as? IBKRMarketError)?.text ?? (error as? HithinkFinanceError)?.text ?? diagnostic.problemLabel
                     await LiveActivityController.updateActivity(id: id, with: placeholder)
                 }
                 success = false
@@ -398,7 +397,7 @@ private enum BackgroundQuoteRefresh {
         await withTaskGroup(of: (MarketInstrument, PerpetualQuote)?.self) { group in
             for instrument in instruments {
                 _ = group.addTaskUnlessCancelled {
-                    guard let quote = try? await PerpetualQuote.latestTrade(for: instrument) else { return nil }
+                    guard let quote = try? await MobileMarketQuote.latest(for: instrument) else { return nil }
                     return (instrument, quote)
                 }
             }
@@ -407,10 +406,35 @@ private enum BackgroundQuoteRefresh {
                     group.cancelAll()
                     return
                 }
-                if let (instrument, quote) = result, quote.isRecent(), let price = quote.decimalPrice {
+                if let (instrument, quote) = result, MobileMarketQuote.canTriggerAlert(quote), let price = quote.decimalPrice {
                     PriceAlerts.shared.observe(price, for: instrument, tradedAt: quote.deviceTradeDate)
                 }
             }
         }
+    }
+}
+
+enum MobileMarketQuote {
+    static func latest(for instrument: MarketInstrument, allowOlder: Bool = false) async throws -> PerpetualQuote {
+        guard instrument.market.isStock else {
+            return try await PerpetualQuote.latestTrade(for: instrument, allowOlder: allowOlder)
+        }
+        let snapshot = try await (instrument.market == .aShares
+            ? HithinkFinance.snapshot(for: instrument) : IBKRMarket.snapshot(for: instrument))
+        return stock(snapshot)
+    }
+
+    static func stock(_ snapshot: StockSnapshot) -> PerpetualQuote {
+        let trade = snapshot.trade
+        let time = trade.time == .distantPast ? nil : Int64((trade.time.timeIntervalSince1970 * 1_000).rounded())
+        return PerpetualQuote(price: trade.price.description, tradeTime: time,
+                              stockStatus: snapshot.ibkrStatus?.label ?? "行情快照")
+    }
+
+    static func canTriggerAlert(_ quote: PerpetualQuote) -> Bool {
+        guard let stockStatus = quote.stockStatus else { return quote.isRecent() }
+        guard stockStatus == "行情快照" || stockStatus == IBKRQuoteStatus.live.label,
+              let date = quote.deviceTradeDate else { return false }
+        return (-5...90).contains(Date.now.timeIntervalSince(date))
     }
 }

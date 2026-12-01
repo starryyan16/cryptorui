@@ -1,6 +1,6 @@
 # 在 iPhone 和 iPad 上使用 cryptorui灵动岛
 
-打开 App，点当前交易对即可在 Binance 现货、U 本位合约和币本位合约中搜索。首次默认选择 BTCUSDT U 本位永续。点「开启」后可以查看报价，在图表中切换 1min、15min 和 1h 周期。iPad 支持横屏和竖屏，实时活动显示在锁屏。支持灵动岛的 iPhone 也可以在灵动岛查看报价。最低系统版本为 iOS 18 或 iPadOS 18。
+打开 App，点当前交易对可搜索 Binance 的三个市场、同花顺 A 股和 IBKR 美股。首次默认选择 BTCUSDT U 本位永续。点「开启」后可以查看报价，在图表中切换 1min、15min 和 1h 周期。iPad 支持横屏和竖屏，实时活动显示在锁屏。支持灵动岛的 iPhone 也可以在灵动岛查看报价。最低系统版本为 iOS 18 或 iPadOS 18。
 
 ## 安装 iOS SDK
 
@@ -18,6 +18,15 @@ xcrun --sdk iphoneos --show-sdk-path
 1. 在 Xcode → Settings → Accounts 登录 Apple 账户，选中开发团队。打开 **Manage Certificates**，已有 **Apple Development** 证书即可使用，也可以点「+」创建。运行 `security find-identity -v -p codesigning` 可查看钥匙串中带私钥的有效签名身份。使用自己的 iPhone 测试本地实时活动，可以选择 Personal Team。[Apple 证书说明](https://developer.apple.com/documentation/xcode/sharing-your-teams-signing-certificates) · [个人团队说明](https://developer.apple.com/help/account/basics/about-your-developer-account)
 2. 打开同目录的 **PriceIsland.xcodeproj**。在两个 targets（PriceIslandPhone 和 PriceIslandWidget）的 **Signing & Capabilities** 中勾选 **Automatically manage signing**，并选择同一个 Team。若默认 Bundle ID 已被占用，在本目录创建 `Local.xcconfig`，写入 `PRICE_ISLAND_APP_ID = com.yourname.btcisland`，将示例换成自己的唯一标识；扩展会自动追加 `.widget`。
 3. 将 iPhone 或 iPad 连接到 Mac，按设备提示完成配对，并在设备的「设置 → 隐私与安全性」启用开发者模式。选择 **PriceIslandPhone** scheme 和对应设备，点击运行。只想先看界面时，可选择带灵动岛的 iPhone 模拟器，模拟器运行无需开发签名。[Apple 真机运行指南](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
+
+## A 股和美股
+
+- **A 股**选择「A 股」，将自己的同花顺 API Key 粘贴到应用内并保存。密钥保存到本机钥匙串，供应用向同花顺请求行情和日 K。
+- **美股**在同一网络的 Mac 保持 TWS 登录。在 Mac 版选择「美股 → 连接设置 → 开启行情共享」，点击「复制共享码」。在 iPad 或 iPhone 的「美股 → 连接设置」粘贴共享码，允许本地网络访问。Mac 通过 TLS 共享证券搜索、报价和日 K。iPad 会验证 Mac 的证书并保存共享码到钥匙串。每次重新开启共享需要使用新的共享码。日 K 和实时报价取决于 IBKR 行情权限。[IBKR 权限和配置](../macOS/IBKR.md)
+
+## 价格提醒响铃
+
+iOS 26 或 iPadOS 26 及以上可在「价格提醒」开启「到价后 5 秒响铃」。在系统提示里允许闹钟权限，也可用「测试响铃」检查。后台检查价格的时机仍由系统决定。
 
 ## 暂停或关闭行情
 

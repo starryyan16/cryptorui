@@ -16,6 +16,7 @@ private struct ContractView: View {
     @State private var island = LiveActivityController()
     @State private var choosingMarket = false
     @State private var showingAlerts = false
+    @State private var stockRefresh = 0
     private let alerts = PriceAlerts.shared
     @State private var candleHistory = CandleHistory()
 
@@ -27,6 +28,7 @@ private struct ContractView: View {
     private var quote: PerpetualQuote {
         if let paused = island.pausedQuote { return paused }
         guard feed.instrument == island.instrument, let trade = feed.trade else { return island.lastQuote }
+        if let snapshot = feed.stockSnapshot { return MobileMarketQuote.stock(snapshot) }
         let quote = PerpetualQuote(price: trade.price.description,
                                    tradeTime: Int64((trade.time.timeIntervalSince1970 * 1_000).rounded()))
         return island.align(quote)
@@ -34,6 +36,11 @@ private struct ContractView: View {
 
     private var status: String {
         if island.pausedQuote != nil { return "已暂停" }
+        if island.instrument.market.isStock {
+            guard feed.instrument.id == island.instrument.id else { return "连接中" }
+            guard feed.connection == .marketSnapshot else { return feed.connection.label }
+            return quote.stockStatus ?? feed.connection.label
+        }
         if quote.date == nil, let problem = island.lastQuote.problem { return problem }
         return quote.date != nil && !quote.isRecent() ? "待更新" : feed.connection.label
     }
@@ -68,7 +75,7 @@ private struct ContractView: View {
             if phase == .active { await island.reconcileOnOpen() }
             if phase == .background { island.enterBackground() }
         }
-        .task(id: streamingInstrument) {
+        .task(id: "\(streamingInstrument?.id ?? ""):\(stockRefresh)") {
             guard let instrument = streamingInstrument else { return }
             let session = QuoteFeed(instrument: instrument)
             feed = session
@@ -83,8 +90,16 @@ private struct ContractView: View {
                 if connection == .reconnecting { await island.streamDisconnected() }
             }
         }
+        .onChange(of: feed.stockSnapshot) { _, snapshot in
+            guard let snapshot, streamingInstrument?.id == feed.instrument.id else { return }
+            let session = feed
+            Task {
+                guard feed === session, streamingInstrument?.id == session.instrument.id else { return }
+                await island.update(MobileMarketQuote.stock(snapshot), allowOlder: true)
+            }
+        }
         .task(id: streamingInstrument) {
-            guard let instrument = streamingInstrument else { return }
+            guard let instrument = streamingInstrument, !instrument.market.isStock else { return }
             while !Task.isCancelled, streamingInstrument == instrument {
                 island.renewClockIfNeeded()
                 if feed.instrument == instrument, feed.connection == .live { await island.update(quote) }
@@ -98,22 +113,32 @@ private struct ContractView: View {
             let instrument = island.instrument
             PriceAlertsView(instrument: instrument, reference: {
                 guard streamingInstrument?.id == instrument.id, feed.instrument.id == instrument.id,
-                      feed.connection == .live else { return nil }
+                      feed.connection == .live || (instrument.market.isStock && feed.connection == .marketSnapshot
+                          && MobileMarketQuote.canTriggerAlert(quote)) else { return nil }
                 return feed.trade?.price
             }, alerts: alerts, dismiss: { showingAlerts = false })
         }
         .sheet(isPresented: $choosingMarket) {
             MarketPicker(selected: island.instrument) { selected in
                 choosingMarket = false
-                Task { await island.select(selected) }
+                if selected.market.isStock && selected == island.instrument { stockRefresh += 1 }
+                else { Task { await island.select(selected) } }
             } dismiss: { choosingMarket = false }
+        }
+    }
+
+    private var marketProvider: String {
+        switch island.instrument.market {
+        case .aShares: "同花顺"
+        case .usStocks: "IBKR"
+        default: "Binance"
         }
     }
 
     private var marketButton: some View {
         Button { choosingMarket = true } label: {
             VStack(alignment: .leading, spacing: 7) {
-                Text("Binance · \(island.instrument.subtitle)")
+                Text("\(marketProvider) · \(island.instrument.subtitle)")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(gold)
                 HStack(spacing: 8) {
@@ -169,7 +194,11 @@ private struct ContractView: View {
                         .tint(gold)
                         .padding(20)
                         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
-                    if island.instrument.market.isContract {
+                    if island.instrument.market.isStock {
+                        StockSnapshotView(instrument: island.instrument, snapshot: feed.stockSnapshot,
+                                          failure: feed.stockErrorText)
+                            .id(island.instrument.id)
+                    } else if island.instrument.market.isContract {
                         ContractMetricsView(instrument: island.instrument, active: streamingInstrument != nil)
                             .id(island.instrument.id)
                     }

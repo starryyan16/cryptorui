@@ -41,7 +41,6 @@ struct MarketCandle: Equatable, Sendable {
     }
 
     static func fetch(for instrument: MarketInstrument, interval: ChartInterval) async throws -> [Self] {
-        #if os(macOS)
         if instrument.market == .aShares {
             guard interval == .oneDay else { throw URLError(.unsupportedURL) }
             return try await HithinkFinance.candles(for: instrument)
@@ -50,7 +49,6 @@ struct MarketCandle: Equatable, Sendable {
             guard interval == .oneDay else { throw URLError(.unsupportedURL) }
             return try await IBKRMarket.candles(for: instrument)
         }
-        #endif
         return try await fetch(for: instrument, interval: interval.rawValue, limit: 36)
     }
 

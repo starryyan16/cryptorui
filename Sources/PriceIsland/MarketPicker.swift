@@ -15,19 +15,7 @@ struct MarketPicker: View {
         self.selected = selected
         self.select = select
         self.dismiss = dismiss
-        #if os(macOS)
         _market = State(initialValue: selected.market)
-        #else
-        _market = State(initialValue: selected.market.isStock ? .usdFutures : selected.market)
-        #endif
-    }
-
-    private var availableMarkets: [MarketVenue] {
-        #if os(macOS)
-        MarketVenue.allCases
-        #else
-        MarketVenue.allCases.filter { !$0.isStock }
-        #endif
     }
 
     private var results: [MarketInstrument] {
@@ -58,11 +46,10 @@ struct MarketPicker: View {
             .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
 
             Picker("市场", selection: $market) {
-                ForEach(availableMarkets) { market in Text(market.title).tag(market) }
+                ForEach(MarketVenue.allCases) { market in Text(market.title).tag(market) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            #if os(macOS)
             if market == .aShares {
                 StockPickerResults(query: query, selected: selected, select: select)
             } else if market == .usStocks {
@@ -70,9 +57,6 @@ struct MarketPicker: View {
             } else {
                 list
             }
-            #else
-            list
-            #endif
         }
         .padding(18)
         .task(id: CatalogRequest(market: market, retry: retry)) {
