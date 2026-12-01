@@ -86,6 +86,7 @@ struct MarketHistoryChart<LiveChart: View>: View {
             CandlePlot(candles: series.candles, scale: scale, interval: interval,
                        quoteUnit: instrument.quote, stale: series.failed)
                 .frame(height: max(plotHeight, scale.minimumPlotHeight))
+                .id("\(instrument.id):\(interval.rawValue)")
                 .accessibilityIdentifier("candle-plot")
         } else {
             Text(!active ? "已暂停刷新" : series.failed ? "K 线加载失败，稍后重试" :

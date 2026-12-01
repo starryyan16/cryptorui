@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 struct CandlePriceScale {
     let low: Decimal
@@ -47,9 +50,54 @@ struct CandlePriceScale {
     var minimumPlotHeight: CGFloat { 34 + CGFloat(prices.count - 1) * 14 }
 
     func guides(height: CGFloat) -> [CGFloat] {
-        let inset = min(8, height / 2)
-        let distance = (height - 2 * inset) / CGFloat(prices.count - 1)
-        return prices.indices.map { inset + CGFloat($0) * distance }
+        guard high > low else {
+            let inset = min(8, height / 2)
+            return [inset, height / 2, height - inset]
+        }
+        return prices.map { y(for: $0, height: height) }
+    }
+
+    static func adjustedZoom(_ initial: Double, drag: CGFloat) -> Double {
+        min(8, max(0.125, initial * pow(2, Double(drag) / 56)))
+    }
+
+    func zoomed(_ factor: Double, around close: Decimal) -> Self {
+        guard factor > 0, factor.isFinite, factor != 1 else { return self }
+        let center = min(high, max(low, close))
+        let span = high - low
+        let padding = span == 0 ? max(center / 200, Decimal(sign: .plus, exponent: -16, significand: 1)) : 0
+        let lower = max(0, center - (center - low + padding) * Decimal(factor))
+        let upper = center + (high - center + padding) * Decimal(factor)
+
+        let target = NSDecimalNumber(decimal: (upper - lower) / 3).doubleValue
+        guard target > 0, target.isFinite else { return self }
+        let exponent = Int(floor(log10(target)))
+        let magnitude = pow(10, Double(exponent))
+        let normalized = target / magnitude
+        let units: Decimal
+        switch normalized {
+        case ..<1.5: units = 1
+        case ..<3.5: units = 2
+        case ..<7.5: units = 5
+        default: units = 10
+        }
+        let step = Decimal(sign: .plus, exponent: exponent, significand: units)
+        var topIndex = upper / step
+        var index = Decimal()
+        NSDecimalRound(&index, &topIndex, 0, .down)
+        var ticks: [Decimal] = []
+        while index * step >= lower, ticks.count < 8 {
+            ticks.append(index * step)
+            index -= 1
+        }
+        return Self(low: lower, high: upper, prices: ticks, usesFixedStep: usesFixedStep)
+    }
+
+    private init(low: Decimal, high: Decimal, prices: [Decimal], usesFixedStep: Bool) {
+        self.low = low
+        self.high = high
+        self.prices = prices
+        self.usesFixedStep = usesFixedStep
     }
 
     func y(for price: Decimal, height: CGFloat) -> CGFloat {
@@ -68,36 +116,49 @@ struct CandlePlot: View {
     let stale: Bool
 
     @Environment(\.colorScheme) private var scheme
+    @State private var zoom = 1.0
+    @GestureState private var drag: CGFloat = 0
+    #if os(macOS)
+    @State private var axisHovered = false
+    #endif
 
     var body: some View {
+        let factor = CandlePriceScale.adjustedZoom(zoom, drag: drag)
+        let display = scale.zoomed(factor, around: candles.last?.close ?? scale.high)
+        let labels = display.labels()
+        HStack(spacing: 8) {
+            plot(display)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("K 线图")
+                .accessibilityValue(accessibilitySummary(labels: labels))
+            axis(display, labels: labels)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func plot(_ display: CandlePriceScale) -> some View {
         let rising = scheme == .dark ? Color(red: 0.35, green: 0.82, blue: 0.74) : Color(red: 0, green: 0.42, blue: 0.38)
         let falling = scheme == .dark ? Color(red: 1, green: 0.71, blue: 0.43) : Color(red: 0.64, green: 0.29, blue: 0.08)
-        let labels = scale.labels()
-        Canvas { context, size in
+        return Canvas { context, size in
             guard let first = candles.first, let last = candles.last, size.height >= 42 else { return }
-            let labelTexts = labels.map { value in
-                var resolved = context.resolve(Text(value).font(.system(size: 10, weight: .medium).monospacedDigit()))
-                resolved.shading = .color(.secondary)
-                return resolved
-            }
-            let labelWidth = labelTexts.map { $0.measure(in: size).width }.max() ?? 0
-            let plotWidth = size.width - labelWidth - 10
+            let plotWidth = size.width
             guard plotWidth > 0 else { return }
 
             let priceHeight = size.height - 18
             let span = last.openTime.timeIntervalSince(first.openTime) + interval.seconds
             let slot = plotWidth * interval.seconds / span
             let bodyWidth = min(12, max(1, slot * 0.62))
-            func y(_ price: Decimal) -> CGFloat { scale.y(for: price, height: priceHeight) }
+            func y(_ price: Decimal) -> CGFloat { display.y(for: price, height: priceHeight) }
 
             var grid = Path()
-            for (lineY, label) in zip(scale.guides(height: priceHeight), labelTexts) {
+            for lineY in display.guides(height: priceHeight) {
                 grid.move(to: CGPoint(x: 0, y: lineY))
                 grid.addLine(to: CGPoint(x: plotWidth, y: lineY))
-                context.draw(label, at: CGPoint(x: size.width - 2, y: lineY), anchor: .trailing)
             }
             context.stroke(grid, with: .color(.primary.opacity(0.18)), style: StrokeStyle(lineWidth: 0.7, dash: [3, 4]))
 
+            var marks = context
+            marks.clip(to: Path(CGRect(x: 0, y: 2, width: plotWidth, height: priceHeight - 4)))
             for candle in candles {
                 let x = plotWidth * candle.openTime.timeIntervalSince(first.openTime) / span + slot / 2
                 let top = y(max(candle.open, candle.close))
@@ -108,15 +169,15 @@ struct CandlePlot: View {
                 wick.addLine(to: CGPoint(x: x, y: top))
                 wick.move(to: CGPoint(x: x, y: bottom))
                 wick.addLine(to: CGPoint(x: x, y: y(candle.low)))
-                context.stroke(wick, with: .color(color), lineWidth: 1)
+                marks.stroke(wick, with: .color(color), lineWidth: 1)
 
                 let bodyHeight = max(1, bottom - top)
                 let body = Path(CGRect(x: x - bodyWidth / 2, y: (top + bottom - bodyHeight) / 2,
                                        width: bodyWidth, height: bodyHeight))
                 if candle.close > candle.open {
-                    context.stroke(body, with: .color(color), lineWidth: 1)
+                    marks.stroke(body, with: .color(color), lineWidth: 1)
                 } else {
-                    context.fill(body, with: .color(color))
+                    marks.fill(body, with: .color(color))
                 }
             }
 
@@ -132,10 +193,60 @@ struct CandlePlot: View {
                 context.draw(label, at: CGPoint(x: plotWidth / 2, y: timeY))
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("K 线图")
-        .accessibilityValue(accessibilitySummary(labels: labels))
     }
+
+    private func axis(_ display: CandlePriceScale, labels: [String]) -> some View {
+        ZStack(alignment: .trailing) {
+            ForEach(labels.indices, id: \.self) { index in
+                Text(labels[index]).font(axisFont).hidden()
+            }
+        }
+        .padding(.horizontal, 3)
+        .fixedSize(horizontal: true, vertical: false)
+        .frame(minWidth: 44, alignment: .trailing)
+        .frame(maxHeight: .infinity)
+        .overlay {
+            Canvas { context, size in
+                for (lineY, value) in zip(display.guides(height: size.height - 18), labels) {
+                    var label = context.resolve(Text(value).font(axisFont))
+                    label.shading = .color(.secondary)
+                    context.draw(label, at: CGPoint(x: size.width - 3, y: lineY), anchor: .trailing)
+                }
+            }
+        }
+        #if os(macOS)
+        .background(.primary.opacity(axisHovered ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 4))
+        .onHover { over in
+            axisHovered = over
+            (over ? NSCursor.resizeUpDown : .arrow).set()
+        }
+        .onDisappear {
+            if axisHovered { NSCursor.arrow.set() }
+        }
+        #endif
+        .contentShape(Rectangle())
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 2)
+                .updating($drag) { value, translation, _ in translation = value.translation.height }
+                .onEnded { value in zoom = CandlePriceScale.adjustedZoom(zoom, drag: value.translation.height) }
+        )
+        .onTapGesture(count: 2) { zoom = 1 }
+        .help("向上拖动放大，向下拖动缩小，双击恢复")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("价格刻度缩放")
+        .accessibilityValue((1 / zoom).formatted(.percent.precision(.fractionLength(0))))
+        .accessibilityIdentifier("candle-price-axis")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: zoom = CandlePriceScale.adjustedZoom(zoom, drag: -14)
+            case .decrement: zoom = CandlePriceScale.adjustedZoom(zoom, drag: 14)
+            @unknown default: break
+            }
+        }
+        .accessibilityAction(named: Text("恢复价格刻度")) { zoom = 1 }
+    }
+
+    private var axisFont: Font { .system(size: 10, weight: .medium).monospacedDigit() }
 
     private func timeLabel(_ time: Date) -> String {
         interval == .oneHour

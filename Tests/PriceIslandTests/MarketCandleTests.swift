@@ -133,3 +133,38 @@ func loadsExchangeKlinesForSelectedMarketAndInterval(instrument: MarketInstrumen
     #expect(scale.prices == [60_000, 59_000, 58_000])
     #expect(scale.y(for: candle.close, height: 82) == 41)
 }
+
+@Test func draggingPriceAxisChangesCandleHeightAndRecalculatesTicks() throws {
+    let candle = MarketCandle(openTime: .now, open: 59_000, high: 60_000, low: 58_000, close: 59_500)
+    let scale = try #require(CandlePriceScale([candle], fixedStep: 1_000))
+    let zoomIn = CandlePriceScale.adjustedZoom(1, drag: -56)
+    let zoomOut = CandlePriceScale.adjustedZoom(1, drag: 56)
+    #expect(zoomIn == 0.5)
+    #expect(zoomOut == 2)
+
+    let closeUp = scale.zoomed(zoomIn, around: candle.close)
+    let wide = scale.zoomed(zoomOut, around: candle.close)
+    #expect(closeUp.high - closeUp.low == 1_000)
+    #expect(wide.high - wide.low == 4_000)
+    #expect(closeUp.prices == [59_600, 59_400, 59_200, 59_000, 58_800])
+    #expect(closeUp.guides(height: 82) == closeUp.prices.map { closeUp.y(for: $0, height: 82) })
+    #expect(closeUp.y(for: candle.close, height: 82) == scale.y(for: candle.close, height: 82))
+    let normalBody = scale.y(for: candle.open, height: 82) - scale.y(for: candle.close, height: 82)
+    let zoomedBody = closeUp.y(for: candle.open, height: 82) - closeUp.y(for: candle.close, height: 82)
+    #expect(zoomedBody == 2 * normalBody)
+    #expect(scale.zoomed(1, around: candle.close).prices == [60_000, 59_000, 58_000])
+}
+
+@Test func priceZoomStaysBoundedAndWorksForFlatLowPricedMarkets() throws {
+    #expect(CandlePriceScale.adjustedZoom(1, drag: -1_000) == 0.125)
+    #expect(CandlePriceScale.adjustedZoom(1, drag: 1_000) == 8)
+
+    let price = try #require(Decimal(string: "0.00000003"))
+    let flat = MarketCandle(openTime: .now, open: price, high: price, low: price, close: price)
+    let scale = try #require(CandlePriceScale([flat]))
+    let zoomed = scale.zoomed(0.5, around: price)
+    #expect(zoomed.low < price && zoomed.high > price)
+    #expect(!zoomed.prices.isEmpty)
+    #expect(zoomed.prices.allSatisfy { $0 >= zoomed.low && $0 <= zoomed.high })
+    #expect(Set(zoomed.labels(locale: Locale(identifier: "en_US"))).count == zoomed.prices.count)
+}
