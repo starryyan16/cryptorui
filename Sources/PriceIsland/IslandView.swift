@@ -60,8 +60,15 @@ struct IslandView: View {
 
     private var scheme: ColorScheme { preferences.options.appearance.colorScheme ?? systemScheme }
     private var colors: IslandColors { IslandColors(scheme: scheme) }
-    private var isLive: Bool { !display.isPaused && feed.connection == .live }
-    private var status: String { display.isPaused ? "已暂停" : feed.connection.label }
+    private var isLive: Bool {
+        guard !display.isPaused else { return false }
+        return feed.connection == .live || (feed.connection == .marketSnapshot && feed.stockSnapshot?.ibkrStatus == .live)
+    }
+    private var status: String {
+        if display.isPaused { return "已暂停" }
+        if feed.connection == .marketSnapshot, let ibkrStatus = feed.stockSnapshot?.ibkrStatus { return ibkrStatus.label }
+        return feed.connection.label
+    }
     private var trade: Trade? { display.trade(latest: feed.trade) }
     private var instrument: MarketInstrument { feed.instrument }
     private var price: String { instrument.format(trade?.price) }
@@ -123,6 +130,26 @@ struct IslandView: View {
         .padding(.trailing, 5)
     }
 
+    private var marketCaption: String {
+        switch instrument.market {
+        case .aShares: "同花顺 · \(instrument.symbol) · \(instrument.shortLabel)"
+        case .usStocks: "IBKR · \(instrument.subtitle)"
+        default: "Binance · \(instrument.subtitle)"
+        }
+    }
+
+    private func tradeTimeLabel(_ time: Date) -> String {
+        switch instrument.market {
+        case .aShares: return HithinkFinance.quoteTime(time)
+        case .usStocks:
+            guard time != .distantPast else { return "IBKR 未提供成交时间" }
+            var format = Date.FormatStyle().month().day().hour().minute().second()
+            format.timeZone = IBKRMarket.newYork
+            return "美东 \(time.formatted(format))"
+        default: return "成交 \(time.formatted(.dateTime.hour().minute().second()))"
+        }
+    }
+
     private var dashboard: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 9) {
@@ -133,9 +160,7 @@ struct IslandView: View {
                             Text(instrument.displayName).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                             Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
                         }
-                        Text(instrument.market == .aShares
-                             ? "同花顺 · \(instrument.symbol) · \(instrument.shortLabel)"
-                             : "Binance · \(instrument.subtitle)")
+                        Text(marketCaption)
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -188,12 +213,12 @@ struct IslandView: View {
                 ContractMetricsView(instrument: instrument, active: !display.isPaused)
                     .id(instrument.id)
                     .padding(.horizontal, 3)
-            } else if instrument.market == .aShares {
-                StockSnapshotView(instrument: instrument, snapshot: feed.stockSnapshot, failure: feed.stockError)
+            } else if instrument.market.isStock {
+                StockSnapshotView(instrument: instrument, snapshot: feed.stockSnapshot, failure: feed.stockErrorText)
                     .padding(.horizontal, 3)
             }
 
-            if preferences.options.showsNews && instrument.market != .aShares {
+            if preferences.options.showsNews && !instrument.market.isStock {
                 BloombergNewsView(briefing: news, watch: watch, instrument: instrument,
                                   active: !display.isPaused, colors: colors)
             }
@@ -201,8 +226,7 @@ struct IslandView: View {
             Divider()
             HStack(spacing: 10) {
                 if let time = trade?.time {
-                    Text(instrument.market == .aShares ? HithinkFinance.quoteTime(time)
-                         : "成交 \(time.formatted(.dateTime.hour().minute().second()))")
+                    Text(tradeTimeLabel(time))
                         .monospacedDigit()
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)

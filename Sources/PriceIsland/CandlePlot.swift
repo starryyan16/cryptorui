@@ -19,7 +19,7 @@ struct CandlePriceScale {
     }
 
     static func fixedStep(for instrument: MarketInstrument) -> Decimal? {
-        guard instrument.base == "BTC", ["USD", "USDT", "USDC"].contains(instrument.quote) else { return nil }
+        guard !instrument.market.isStock, instrument.base == "BTC", ["USD", "USDT", "USDC"].contains(instrument.quote) else { return nil }
         return 1_000
     }
 
@@ -140,6 +140,7 @@ struct CandlePlot: View {
     let interval: ChartInterval
     let quoteUnit: String
     let stale: Bool
+    let dayTimeZone: TimeZone
 
     @Environment(\.colorScheme) private var scheme
     @State private var zoom = 1.0
@@ -333,7 +334,7 @@ struct CandlePlot: View {
         case .oneHour: return time.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
         case .oneDay:
             var style = Date.FormatStyle().month(.twoDigits).day(.twoDigits)
-            style.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+            style.timeZone = dayTimeZone
             return time.formatted(style)
         }
     }
@@ -341,7 +342,7 @@ struct CandlePlot: View {
     private func accessibilitySummary(labels: [String]) -> String {
         guard let last = candles.last else { return "暂无数据" }
         var dateStyle = Date.FormatStyle(date: .abbreviated, time: interval == .oneDay ? .omitted : .shortened)
-        if interval == .oneDay { dateStyle.timeZone = TimeZone(identifier: "Asia/Shanghai")! }
+        if interval == .oneDay { dateStyle.timeZone = dayTimeZone }
         let time = last.openTime.formatted(dateStyle)
         let prices = labels.joined(separator: "、")
         let status = stale ? "待更新。" : ""

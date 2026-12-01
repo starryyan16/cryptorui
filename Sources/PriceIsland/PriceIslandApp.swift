@@ -227,7 +227,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             anchor: savedScreen == nil ? nil : anchor,
             showsChart: preferences.options.showsChart,
             showsMarketDetails: quotes.feed.instrument.market != .spot,
-            showsNews: preferences.options.showsNews && quotes.feed.instrument.market != .aShares
+            showsNews: preferences.options.showsNews && !quotes.feed.instrument.market.isStock
         )
         panel.setFrame(frame, display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }

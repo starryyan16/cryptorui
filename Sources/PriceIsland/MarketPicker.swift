@@ -18,7 +18,7 @@ struct MarketPicker: View {
         #if os(macOS)
         _market = State(initialValue: selected.market)
         #else
-        _market = State(initialValue: selected.market == .aShares ? .usdFutures : selected.market)
+        _market = State(initialValue: selected.market.isStock ? .usdFutures : selected.market)
         #endif
     }
 
@@ -26,7 +26,7 @@ struct MarketPicker: View {
         #if os(macOS)
         MarketVenue.allCases
         #else
-        MarketVenue.allCases.filter { $0 != .aShares }
+        MarketVenue.allCases.filter { !$0.isStock }
         #endif
     }
 
@@ -37,13 +37,13 @@ struct MarketPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
-                Text(market == .aShares ? "选择 A 股" : "选择交易对").font(.title2.weight(.semibold))
+                Text(market.isStock ? "选择\(market.title)" : "选择交易对").font(.title2.weight(.semibold))
                 Spacer()
                 Button("取消", action: dismiss)
             }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(market == .aShares ? "搜索股票名称或代码" : "搜索币种或交易对", text: $query)
+                TextField(market.isStock ? "搜索股票名称或代码" : "搜索币种或交易对", text: $query)
                     .textFieldStyle(.plain)
                     .accessibilityIdentifier("market-search")
                 if !query.isEmpty {
@@ -65,6 +65,8 @@ struct MarketPicker: View {
             #if os(macOS)
             if market == .aShares {
                 StockPickerResults(query: query, selected: selected, select: select)
+            } else if market == .usStocks {
+                IBKRPickerResults(query: $query, selected: selected, select: select)
             } else {
                 list
             }
@@ -75,7 +77,7 @@ struct MarketPicker: View {
         .padding(18)
         .task(id: CatalogRequest(market: market, retry: retry)) {
             let requested = market
-            guard requested != .aShares, catalogs[requested] == nil else { return }
+            guard !requested.isStock, catalogs[requested] == nil else { return }
             unavailable = nil
             do {
                 let instruments = try await requested.instruments()
@@ -125,7 +127,7 @@ struct MarketPickerList: View {
                 ForEach(results) { item in
                     Button { select(item) } label: {
                         HStack(spacing: 10) {
-                            Text(String(item.base.prefix(1)))
+                            Text(String((item.market == .usStocks ? item.symbol : item.base).prefix(1)))
                                 .font(.system(size: 12, weight: .semibold))
                                 .frame(width: 27, height: 27)
                                 .foregroundStyle(.teal)

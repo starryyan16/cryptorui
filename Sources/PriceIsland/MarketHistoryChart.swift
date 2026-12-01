@@ -6,6 +6,7 @@ final class CandleHistory {
         var candles: [MarketCandle] = []
         var fetched: ContinuousClock.Instant?
         var failed = false
+        var failureMessage: String?
     }
 
     private var instrumentID: String?
@@ -31,6 +32,9 @@ final class CandleHistory {
         } catch {
             guard !Task.isCancelled, instrumentID == instrument.id else { return }
             series[interval, default: Series()].failed = true
+            #if os(macOS)
+            series[interval, default: Series()].failureMessage = (error as? IBKRMarketError)?.text
+            #endif
         }
     }
 }
@@ -44,18 +48,26 @@ struct MarketHistoryChart<LiveChart: View>: View {
     @AppStorage("PriceIsland.chartPeriod") private var period = ChartInterval.fifteenMinutes.rawValue
     private var hasLiveChart: Bool { LiveChart.self != EmptyView.self }
     private var interval: ChartInterval? {
-        if instrument.market == .aShares { return .oneDay }
+        if instrument.market.isStock { return .oneDay }
         if hasLiveChart && period == "live" { return nil }
         return ChartInterval(rawValue: period) ?? .fifteenMinutes
+    }
+
+    private var chartTitle: String {
+        switch instrument.market {
+        case .aShares: "日 K · 不复权"
+        case .usStocks: "日 K · IBKR"
+        default: interval == nil ? "分时走势" : "K 线"
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(instrument.market == .aShares ? "日 K · 不复权" : (interval == nil ? "分时走势" : "K 线"))
+                Text(chartTitle)
                     .font(.caption.weight(.semibold))
                 Spacer()
-                if instrument.market != .aShares {
+                if !instrument.market.isStock {
                     Picker("图表周期", selection: Binding(get: { interval?.rawValue ?? "live" }, set: { period = $0 })) {
                         if hasLiveChart { Text("实时").tag("live") }
                         Text("15min").tag(ChartInterval.fifteenMinutes.rawValue)
@@ -88,12 +100,14 @@ struct MarketHistoryChart<LiveChart: View>: View {
     private func candleBody(_ series: CandleHistory.Series, interval: ChartInterval) -> some View {
         if let scale = CandlePriceScale(series.candles, fixedStep: CandlePriceScale.fixedStep(for: instrument)) {
             CandlePlot(candles: series.candles, scale: scale, interval: interval,
-                       quoteUnit: instrument.quote, stale: series.failed)
+                       quoteUnit: instrument.quote, stale: series.failed,
+                       dayTimeZone: instrument.market == .usStocks
+                           ? TimeZone(identifier: "America/New_York")! : TimeZone(identifier: "Asia/Shanghai")!)
                 .frame(height: max(plotHeight, scale.minimumPlotHeight))
                 .id("\(instrument.id):\(interval.rawValue)")
                 .accessibilityIdentifier("candle-plot")
         } else {
-            Text(!active ? "已暂停刷新" : series.failed ? "K 线加载失败，稍后重试" :
+            Text(!active ? "已暂停刷新" : series.failed ? (series.failureMessage ?? "K 线加载失败，稍后重试") :
                     series.fetched == nil ? "正在加载 K 线…" : "暂无 K 线数据")
                 .font(.caption)
                 .foregroundStyle(.secondary)

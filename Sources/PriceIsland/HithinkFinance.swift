@@ -25,6 +25,7 @@ struct StockSnapshot: Equatable, Sendable {
     let high: Decimal?
     let low: Decimal?
     let previousClose: Decimal?
+    var ibkrStatus: IBKRQuoteStatus? = nil
 }
 
 enum HithinkFinance {

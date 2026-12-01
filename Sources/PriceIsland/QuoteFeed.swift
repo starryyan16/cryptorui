@@ -24,6 +24,8 @@ final class QuoteFeed {
     #if os(macOS)
     private(set) var stockSnapshot: StockSnapshot?
     private(set) var stockError: HithinkFinanceError?
+    private(set) var ibkrError: IBKRMarketError?
+    var stockErrorText: String? { stockError?.text ?? ibkrError?.text }
     #endif
     let instrument: MarketInstrument
     private let recordsHistory: Bool
@@ -42,8 +44,11 @@ final class QuoteFeed {
         onTrade: (@MainActor (Trade) -> Void)? = nil
     ) async {
         #if os(macOS)
-        if instrument.market == .aShares, connect == nil {
-            await followStockSnapshots(wait: wait, onTrade: onTrade)
+        if instrument.market.isStock, connect == nil {
+            await followStockSnapshots(
+                load: instrument.market == .usStocks ? IBKRMarket.snapshot : HithinkFinance.snapshot,
+                wait: wait, onTrade: onTrade
+            )
             return
         }
         #endif
@@ -84,9 +89,10 @@ final class QuoteFeed {
         wait: @MainActor (Duration) async throws -> Void,
         onTrade: (@MainActor (Trade) -> Void)?
     ) async {
+        let usesIBKR = instrument.market == .usStocks
         var retry = 30
         while !Task.isCancelled {
-            var delay = HithinkFinance.pollInterval(at: .now)
+            var delay = usesIBKR ? Duration.seconds(15) : HithinkFinance.pollInterval(at: .now)
             do {
                 let update = try await load(instrument)
                 guard !Task.isCancelled else { return }
@@ -98,16 +104,26 @@ final class QuoteFeed {
                 trade = update.trade
                 stockSnapshot = update
                 stockError = nil
+                ibkrError = nil
                 connection = .marketSnapshot
                 retry = 30
                 let age = Date.now.timeIntervalSince(update.trade.time)
-                if changed, (-5...90).contains(age) { onTrade?(update.trade) }
+                if changed, (!usesIBKR || update.ibkrStatus == .live), (-5...90).contains(age) {
+                    onTrade?(update.trade)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
-                let problem = error as? HithinkFinanceError ?? .unavailable
-                stockError = problem
+                if usesIBKR {
+                    ibkrError = error as? IBKRMarketError ?? .unavailable
+                } else {
+                    let problem = error as? HithinkFinanceError ?? .unavailable
+                    stockError = problem
+                    if problem.needsKey {
+                        connection = .stockUnavailable
+                        return
+                    }
+                }
                 connection = .stockUnavailable
-                if problem.needsKey { return }
                 retry = min(retry * 2, 300)
                 delay = max(delay, .seconds(retry))
             }

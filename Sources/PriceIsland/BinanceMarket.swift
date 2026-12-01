@@ -1,10 +1,12 @@
 import Foundation
 
 enum MarketVenue: String, CaseIterable, Codable, Identifiable, Sendable {
-    case usdFutures, spot, coinFutures, aShares
+    case usdFutures, spot, coinFutures, aShares, usStocks
 
     var id: Self { self }
     var isContract: Bool { self == .usdFutures || self == .coinFutures }
+
+    var isStock: Bool { self == .aShares || self == .usStocks }
 
     var title: String {
         switch self {
@@ -12,6 +14,7 @@ enum MarketVenue: String, CaseIterable, Codable, Identifiable, Sendable {
         case .spot: "现货"
         case .coinFutures: "币本位合约"
         case .aShares: "A 股"
+        case .usStocks: "美股"
         }
     }
 
@@ -20,7 +23,7 @@ enum MarketVenue: String, CaseIterable, Codable, Identifiable, Sendable {
         case .usdFutures: "https://fapi.binance.com/fapi/v1/"
         case .spot: "https://data-api.binance.vision/api/v3/"
         case .coinFutures: "https://dapi.binance.com/dapi/v1/"
-        case .aShares: nil
+        case .aShares, .usStocks: nil
         }
     }
 
@@ -29,7 +32,7 @@ enum MarketVenue: String, CaseIterable, Codable, Identifiable, Sendable {
         case .usdFutures: "wss://fstream.binance.com/market/ws/"
         case .spot: "wss://data-stream.binance.vision/ws/"
         case .coinFutures: "wss://dstream.binance.com/ws/"
-        case .aShares: nil
+        case .aShares, .usStocks: nil
         }
     }
 
@@ -90,13 +93,15 @@ struct MarketInstrument: Codable, Hashable, Identifiable, Sendable {
     let perpetual: Bool
     let delivery: Int64?
     let precision: Int?
+    var brokerContractID: Int64? = nil
+    var listingExchange: String? = nil
 
     static let initial = MarketInstrument(market: .usdFutures, symbol: "BTCUSDT", base: "BTC",
                                           quote: "USDT", perpetual: true, delivery: nil, precision: 2)
 
     static let storageKey = "PriceIsland.marketInstrument"
 
-    var id: String { "\(market.rawValue):\(symbol)" }
+    var id: String { "\(market.rawValue):\(brokerContractID.map(String.init) ?? symbol)" }
     var isLegacyBroadcastMarket: Bool { market == .usdFutures && symbol == "BTCUSDT" && perpetual }
     var displayName: String { market == .aShares ? base : symbol }
     var shortLabel: String {
@@ -105,12 +110,14 @@ struct MarketInstrument: Codable, Hashable, Identifiable, Sendable {
             if symbol.hasSuffix(".SH") { return "沪 A" }
             if symbol.hasSuffix(".SZ") { return "深 A" }
             return "京 A"
+        case .usStocks: return listingExchange ?? "美股"
         case .spot: return "现货"
         case .usdFutures, .coinFutures: return perpetual ? "永续" : "交割"
         }
     }
     var subtitle: String {
         if market == .aShares { return "A 股 · \(shortLabel)" }
+        if market == .usStocks { return base == symbol ? shortLabel : "\(base) · \(shortLabel)" }
         guard market.isContract else { return market.title }
         if let delivery {
             let date = Date(timeIntervalSince1970: Double(delivery) / 1_000)
@@ -140,7 +147,7 @@ struct MarketInstrument: Codable, Hashable, Identifiable, Sendable {
         guard let data = defaults.data(forKey: storageKey),
               let saved = try? JSONDecoder().decode(Self.self, from: data) else { return .initial }
         #if os(iOS)
-        if saved.market == .aShares { return .initial }
+        if saved.market.isStock { return .initial }
         #endif
         return saved
     }

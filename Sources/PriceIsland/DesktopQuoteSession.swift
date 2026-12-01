@@ -63,7 +63,7 @@ final class DesktopQuoteSession {
     }
 
     func select(_ instrument: MarketInstrument) {
-        guard feed.instrument != instrument || (instrument.market == .aShares && !display.isPaused) else { return }
+        guard feed.instrument != instrument || (instrument.market.isStock && !display.isPaused) else { return }
         stop()
         if display.isPaused {
             display = .paused(nil)

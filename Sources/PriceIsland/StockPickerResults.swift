@@ -128,7 +128,7 @@ struct StockPickerResults: View {
 struct StockSnapshotView: View {
     let instrument: MarketInstrument
     let snapshot: StockSnapshot?
-    let failure: HithinkFinanceError?
+    let failure: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -140,10 +140,10 @@ struct StockSnapshotView: View {
                     let delta = snapshot?.change.map { ($0 > 0 ? "+" : "") + instrument.format($0) }
                     Text(delta.map { "\($0) · \(percent)" } ?? percent)
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(change > 0 ? .red : (change < 0 ? .green : .secondary))
+                        .foregroundStyle(changeColor(change))
                 }
             }
-            if let failure { Text(failure.text).font(.caption2).foregroundStyle(.secondary) }
+            if let failure { Text(failure).font(.caption2).foregroundStyle(.secondary) }
             HStack(spacing: 8) {
                 field("昨收", snapshot?.previousClose)
                 field("今开", snapshot?.open)
@@ -151,6 +151,11 @@ struct StockSnapshotView: View {
                 field("最低", snapshot?.low)
             }
         }
+    }
+
+    private func changeColor(_ change: Decimal) -> Color {
+        guard change != 0 else { return .secondary }
+        return (instrument.market == .aShares ? change > 0 : change < 0) ? .red : .green
     }
 
     private func field(_ title: String, _ value: Decimal?) -> some View {

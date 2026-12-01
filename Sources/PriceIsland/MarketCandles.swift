@@ -27,6 +27,10 @@ struct MarketCandle: Equatable, Sendable {
             guard interval == .oneDay else { throw URLError(.unsupportedURL) }
             return try await HithinkFinance.candles(for: instrument)
         }
+        if instrument.market == .usStocks {
+            guard interval == .oneDay else { throw URLError(.unsupportedURL) }
+            return try await IBKRMarket.candles(for: instrument)
+        }
         #endif
         return try await fetch(for: instrument, interval: interval.rawValue, limit: 36)
     }
