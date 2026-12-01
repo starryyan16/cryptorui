@@ -4,10 +4,10 @@ struct MarketPicker: View {
     let selected: MarketInstrument
     let select: (MarketInstrument) -> Void
     let dismiss: () -> Void
-    @State private var market: BinanceMarket
+    @State private var market: MarketVenue
     @State private var query = ""
-    @State private var catalogs: [BinanceMarket: [MarketInstrument]] = [:]
-    @State private var unavailable: BinanceMarket?
+    @State private var catalogs: [MarketVenue: [MarketInstrument]] = [:]
+    @State private var unavailable: MarketVenue?
     @State private var retry = 0
 
     init(selected: MarketInstrument, select: @escaping (MarketInstrument) -> Void,
@@ -15,7 +15,19 @@ struct MarketPicker: View {
         self.selected = selected
         self.select = select
         self.dismiss = dismiss
+        #if os(macOS)
         _market = State(initialValue: selected.market)
+        #else
+        _market = State(initialValue: selected.market == .aShares ? .usdFutures : selected.market)
+        #endif
+    }
+
+    private var availableMarkets: [MarketVenue] {
+        #if os(macOS)
+        MarketVenue.allCases
+        #else
+        MarketVenue.allCases.filter { $0 != .aShares }
+        #endif
     }
 
     private var results: [MarketInstrument] {
@@ -25,13 +37,13 @@ struct MarketPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
-                Text("选择交易对").font(.title2.weight(.semibold))
+                Text(market == .aShares ? "选择 A 股" : "选择交易对").font(.title2.weight(.semibold))
                 Spacer()
                 Button("取消", action: dismiss)
             }
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("搜索币种或交易对", text: $query)
+                TextField(market == .aShares ? "搜索股票名称或代码" : "搜索币种或交易对", text: $query)
                     .textFieldStyle(.plain)
                     .accessibilityIdentifier("market-search")
                 if !query.isEmpty {
@@ -46,16 +58,24 @@ struct MarketPicker: View {
             .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
 
             Picker("市场", selection: $market) {
-                ForEach(BinanceMarket.allCases) { market in Text(market.title).tag(market) }
+                ForEach(availableMarkets) { market in Text(market.title).tag(market) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            #if os(macOS)
+            if market == .aShares {
+                StockPickerResults(query: query, selected: selected, select: select)
+            } else {
+                list
+            }
+            #else
             list
+            #endif
         }
         .padding(18)
         .task(id: CatalogRequest(market: market, retry: retry)) {
             let requested = market
-            guard catalogs[requested] == nil else { return }
+            guard requested != .aShares, catalogs[requested] == nil else { return }
             unavailable = nil
             do {
                 let instruments = try await requested.instruments()
@@ -84,45 +104,56 @@ struct MarketPicker: View {
             Text("没有匹配的交易对").foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(results) { item in
-                        Button { select(item) } label: {
-                            HStack(spacing: 10) {
-                                Text(String(item.base.prefix(1)))
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .frame(width: 27, height: 27)
-                                    .foregroundStyle(.teal)
-                                    .background(.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
-                                    .accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.symbol).fontWeight(.semibold)
-                                    Text(item.subtitle).font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if item.id == selected.id {
-                                    Image(systemName: "checkmark").foregroundStyle(.teal)
-                                        .accessibilityLabel("当前交易对")
-                                }
-                            }
-                            .padding(.vertical, 8)
-                            .padding(.horizontal, 5)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("market-\(item.id)")
-                        Divider()
-                    }
-                }
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .accessibilityIdentifier("market-results")
+            MarketPickerList(results: results, selected: selected, select: select)
         }
     }
 
     private struct CatalogRequest: Equatable {
-        let market: BinanceMarket
+        let market: MarketVenue
         let retry: Int
+    }
+}
+
+struct MarketPickerList: View {
+    let results: [MarketInstrument]
+    let selected: MarketInstrument
+    let select: (MarketInstrument) -> Void
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(results) { item in
+                    Button { select(item) } label: {
+                        HStack(spacing: 10) {
+                            Text(String(item.base.prefix(1)))
+                                .font(.system(size: 12, weight: .semibold))
+                                .frame(width: 27, height: 27)
+                                .foregroundStyle(.teal)
+                                .background(.teal.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.displayName).fontWeight(.semibold)
+                                Text(item.market == .aShares ? "\(item.symbol) · \(item.shortLabel)" : item.subtitle)
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if item.id == selected.id {
+                                Image(systemName: "checkmark").foregroundStyle(.teal)
+                                    .accessibilityLabel("当前交易对")
+                            }
+                        }
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 5)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("market-\(item.id)")
+                    Divider()
+                }
+            }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .accessibilityIdentifier("market-results")
     }
 }
 

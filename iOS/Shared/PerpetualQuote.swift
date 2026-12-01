@@ -92,7 +92,7 @@ enum ActivitySession {
 
 extension PerpetualQuote {
     static func latestTrade(for instrument: MarketInstrument = .initial, allowOlder: Bool = false) async throws -> Self {
-        let url = instrument.market.url("trades", symbol: instrument.symbol, limit: 1)
+        let url = try instrument.market.url("trades", symbol: instrument.symbol, limit: 1)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         let started = Date.now

@@ -95,7 +95,7 @@ struct IslandView: View {
                 HStack(spacing: 8) {
                     BitcoinMark(colors: colors, size: 24, asset: instrument.base)
                     HStack(spacing: 5) {
-                        Text(instrument.symbol).fontWeight(.semibold).lineLimit(1)
+                        Text(instrument.displayName).fontWeight(.semibold).lineLimit(1)
                         if preferences.options.showsContract {
                             Text(instrument.shortLabel).foregroundStyle(.secondary).fixedSize()
                         }
@@ -130,10 +130,12 @@ struct IslandView: View {
                 Button(action: openMarketPicker) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
-                            Text(instrument.symbol).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                            Text(instrument.displayName).font(.system(size: 14, weight: .semibold)).lineLimit(1)
                             Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
                         }
-                        Text("Binance · \(instrument.subtitle)")
+                        Text(instrument.market == .aShares
+                             ? "同花顺 · \(instrument.symbol) · \(instrument.shortLabel)"
+                             : "Binance · \(instrument.subtitle)")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -182,13 +184,16 @@ struct IslandView: View {
                 }
                 .padding(.horizontal, 3)
             }
-            if instrument.market != .spot {
+            if instrument.market.isContract {
                 ContractMetricsView(instrument: instrument, active: !display.isPaused)
                     .id(instrument.id)
                     .padding(.horizontal, 3)
+            } else if instrument.market == .aShares {
+                StockSnapshotView(instrument: instrument, snapshot: feed.stockSnapshot, failure: feed.stockError)
+                    .padding(.horizontal, 3)
             }
 
-            if preferences.options.showsNews {
+            if preferences.options.showsNews && instrument.market != .aShares {
                 BloombergNewsView(briefing: news, watch: watch, instrument: instrument,
                                   active: !display.isPaused, colors: colors)
             }
@@ -196,7 +201,8 @@ struct IslandView: View {
             Divider()
             HStack(spacing: 10) {
                 if let time = trade?.time {
-                    Text("成交 \(time.formatted(.dateTime.hour().minute().second()))")
+                    Text(instrument.market == .aShares ? HithinkFinance.quoteTime(time)
+                         : "成交 \(time.formatted(.dateTime.hour().minute().second()))")
                         .monospacedDigit()
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)

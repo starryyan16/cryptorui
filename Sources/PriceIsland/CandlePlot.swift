@@ -328,14 +328,21 @@ struct CandlePlot: View {
     private var axisFont: Font { .system(size: 10, weight: .medium).monospacedDigit() }
 
     private func timeLabel(_ time: Date) -> String {
-        interval == .oneHour
-            ? time.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
-            : time.formatted(date: .omitted, time: .shortened)
+        switch interval {
+        case .fifteenMinutes: return time.formatted(date: .omitted, time: .shortened)
+        case .oneHour: return time.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
+        case .oneDay:
+            var style = Date.FormatStyle().month(.twoDigits).day(.twoDigits)
+            style.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+            return time.formatted(style)
+        }
     }
 
     private func accessibilitySummary(labels: [String]) -> String {
         guard let last = candles.last else { return "暂无数据" }
-        let time = last.openTime.formatted(date: .abbreviated, time: .shortened)
+        var dateStyle = Date.FormatStyle(date: .abbreviated, time: interval == .oneDay ? .omitted : .shortened)
+        if interval == .oneDay { dateStyle.timeZone = TimeZone(identifier: "Asia/Shanghai")! }
+        let time = last.openTime.formatted(dateStyle)
         let prices = labels.joined(separator: "、")
         let status = stale ? "待更新。" : ""
         return "\(status)价格刻度从上到下 \(prices) \(quoteUnit)。共 \(candles.count) 根。最近一根 \(time)，开盘 \(last.open)，最高 \(last.high)，最低 \(last.low)，收盘 \(last.close)。"

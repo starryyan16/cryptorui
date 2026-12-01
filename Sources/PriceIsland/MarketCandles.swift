@@ -3,11 +3,13 @@ import Foundation
 enum ChartInterval: String, CaseIterable, Sendable {
     case fifteenMinutes = "15m"
     case oneHour = "1h"
+    case oneDay = "1d"
 
     var seconds: TimeInterval {
         switch self {
         case .fifteenMinutes: 900
         case .oneHour: 3_600
+        case .oneDay: 86_400
         }
     }
 }
@@ -20,11 +22,17 @@ struct MarketCandle: Equatable, Sendable {
     let close: Decimal
 
     static func fetch(for instrument: MarketInstrument, interval: ChartInterval) async throws -> [Self] {
-        try await fetch(for: instrument, interval: interval.rawValue, limit: 36)
+        #if os(macOS)
+        if instrument.market == .aShares {
+            guard interval == .oneDay else { throw URLError(.unsupportedURL) }
+            return try await HithinkFinance.candles(for: instrument)
+        }
+        #endif
+        return try await fetch(for: instrument, interval: interval.rawValue, limit: 36)
     }
 
     static func fetch(for instrument: MarketInstrument, interval: String, limit: Int) async throws -> [Self] {
-        let url = instrument.market.url("klines", symbol: instrument.symbol, interval: interval, limit: limit)
+        let url = try instrument.market.url("klines", symbol: instrument.symbol, interval: interval, limit: limit)
         return try decode(await BinancePublicData.load(url))
     }
 

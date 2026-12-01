@@ -1,35 +1,40 @@
 import Foundation
 
-enum BinanceMarket: String, CaseIterable, Codable, Identifiable, Sendable {
-    case usdFutures, spot, coinFutures
+enum MarketVenue: String, CaseIterable, Codable, Identifiable, Sendable {
+    case usdFutures, spot, coinFutures, aShares
 
     var id: Self { self }
+    var isContract: Bool { self == .usdFutures || self == .coinFutures }
 
     var title: String {
         switch self {
         case .usdFutures: "U 本位合约"
         case .spot: "现货"
         case .coinFutures: "币本位合约"
+        case .aShares: "A 股"
         }
     }
 
-    private var restBase: String {
+    private var restBase: String? {
         switch self {
         case .usdFutures: "https://fapi.binance.com/fapi/v1/"
         case .spot: "https://data-api.binance.vision/api/v3/"
         case .coinFutures: "https://dapi.binance.com/dapi/v1/"
+        case .aShares: nil
         }
     }
 
-    var streamBase: String {
+    var streamBase: String? {
         switch self {
         case .usdFutures: "wss://fstream.binance.com/market/ws/"
         case .spot: "wss://data-stream.binance.vision/ws/"
         case .coinFutures: "wss://dstream.binance.com/ws/"
+        case .aShares: nil
         }
     }
 
-    func url(_ resource: String, symbol: String? = nil, interval: String? = nil, limit: Int? = nil) -> URL {
+    func url(_ resource: String, symbol: String? = nil, interval: String? = nil, limit: Int? = nil) throws -> URL {
+        guard let restBase else { throw URLError(.unsupportedURL) }
         var components = URLComponents(string: restBase + resource)!
         var query: [URLQueryItem] = []
         if let symbol { query.append(URLQueryItem(name: "symbol", value: symbol)) }
@@ -78,7 +83,7 @@ enum BinanceMarket: String, CaseIterable, Codable, Identifiable, Sendable {
 }
 
 struct MarketInstrument: Codable, Hashable, Identifiable, Sendable {
-    let market: BinanceMarket
+    let market: MarketVenue
     let symbol: String
     let base: String
     let quote: String
@@ -93,9 +98,20 @@ struct MarketInstrument: Codable, Hashable, Identifiable, Sendable {
 
     var id: String { "\(market.rawValue):\(symbol)" }
     var isLegacyBroadcastMarket: Bool { market == .usdFutures && symbol == "BTCUSDT" && perpetual }
-    var shortLabel: String { market == .spot ? "现货" : (perpetual ? "永续" : "交割") }
+    var displayName: String { market == .aShares ? base : symbol }
+    var shortLabel: String {
+        switch market {
+        case .aShares:
+            if symbol.hasSuffix(".SH") { return "沪 A" }
+            if symbol.hasSuffix(".SZ") { return "深 A" }
+            return "京 A"
+        case .spot: return "现货"
+        case .usdFutures, .coinFutures: return perpetual ? "永续" : "交割"
+        }
+    }
     var subtitle: String {
-        guard market != .spot else { return market.title }
+        if market == .aShares { return "A 股 · \(shortLabel)" }
+        guard market.isContract else { return market.title }
         if let delivery {
             let date = Date(timeIntervalSince1970: Double(delivery) / 1_000)
             return "\(market.title) · \(date.formatted(.iso8601.year().month().day())) 交割"
@@ -103,10 +119,11 @@ struct MarketInstrument: Codable, Hashable, Identifiable, Sendable {
         return "\(market.title) · \(shortLabel)"
     }
 
-    var stream: URL {
-        var components = URLComponents(string: market.streamBase)!
+    var stream: URL? {
+        guard let base = market.streamBase else { return nil }
+        var components = URLComponents(string: base)!
         components.path += symbol.lowercased() + "@aggTrade"
-        return components.url!
+        return components.url
     }
 
     func format(_ amount: Decimal?, locale: Locale = .current) -> String {
@@ -122,6 +139,9 @@ struct MarketInstrument: Codable, Hashable, Identifiable, Sendable {
     static func saved(in defaults: UserDefaults = .standard) -> Self {
         guard let data = defaults.data(forKey: storageKey),
               let saved = try? JSONDecoder().decode(Self.self, from: data) else { return .initial }
+        #if os(iOS)
+        if saved.market == .aShares { return .initial }
+        #endif
         return saved
     }
 

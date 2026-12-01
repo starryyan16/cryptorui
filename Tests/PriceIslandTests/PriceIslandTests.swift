@@ -3,7 +3,7 @@ import Testing
 @testable import PriceIsland
 
 @Test func subscribesToUSDMarginedPerpetualTradePrices() {
-    #expect(MarketInstrument.initial.stream.absoluteString == "wss://fstream.binance.com/market/ws/btcusdt@aggTrade")
+    #expect(MarketInstrument.initial.stream?.absoluteString == "wss://fstream.binance.com/market/ws/btcusdt@aggTrade")
 }
 
 private let etherSpot = MarketInstrument(market: .spot, symbol: "ETHUSDT", base: "ETH", quote: "USDT",
@@ -11,11 +11,11 @@ private let etherSpot = MarketInstrument(market: .spot, symbol: "ETHUSDT", base:
 private let coinContract = MarketInstrument(market: .coinFutures, symbol: "BTCUSD_PERP", base: "BTC", quote: "USD",
                                             perpetual: true, delivery: nil, precision: 1)
 
-@Test func routesSelectedMarketAndRejectsOtherTradeSymbols() {
-    #expect(etherSpot.stream.host == "data-stream.binance.vision")
-    #expect(etherSpot.stream.path == "/ws/ethusdt@aggTrade")
-    #expect(coinContract.stream.absoluteString == "wss://dstream.binance.com/ws/btcusd_perp@aggTrade")
-    #expect(coinContract.market.url("trades", symbol: coinContract.symbol, limit: 1).absoluteString
+@Test func routesSelectedMarketAndRejectsOtherTradeSymbols() throws {
+    #expect(etherSpot.stream?.host == "data-stream.binance.vision")
+    #expect(etherSpot.stream?.path == "/ws/ethusdt@aggTrade")
+    #expect(coinContract.stream?.absoluteString == "wss://dstream.binance.com/ws/btcusd_perp@aggTrade")
+    #expect(try coinContract.market.url("trades", symbol: coinContract.symbol, limit: 1).absoluteString
             == "https://dapi.binance.com/dapi/v1/trades?symbol=BTCUSD_PERP&limit=1")
     let trade = Data(#"{"e":"aggTrade","s":"ETHUSDT","a":8,"p":"1670.12","T":1672515782136}"#.utf8)
     #expect(BinanceTradeStream.decode(trade, for: etherSpot)?.price == Decimal(string: "1670.12"))
@@ -31,7 +31,7 @@ private let coinContract = MarketInstrument(market: .coinFutures, symbol: "BTCUS
       {"symbol":"BTCUSD_250101","baseAsset":"BTC","quoteAsset":"USD","contractStatus":"DELIVERED","contractType":"CURRENT_QUARTER"}
     ]}
     """.utf8)
-    let markets = try BinanceMarket.coinFutures.decodeInstruments(json)
+    let markets = try MarketVenue.coinFutures.decodeInstruments(json)
     let matches = MarketSearch.matches("btc-usd", in: markets)
     #expect(matches.map(\.symbol) == ["BTCUSD_PERP", "BTCUSD_261225"])
     #expect(matches.map(\.shortLabel) == ["永续", "交割"])
@@ -48,7 +48,7 @@ private let coinContract = MarketInstrument(market: .coinFutures, symbol: "BTCUS
       {"symbol":"PREUSDT","baseAsset":"PRE","quoteAsset":"USDT","status":"TRADING","isSpotTradingAllowed":false}
     ]}
     """.utf8)
-    let result = try BinanceMarket.spot.decodeInstruments(json)
+    let result = try MarketVenue.spot.decodeInstruments(json)
     let market = try #require(result.first)
     #expect(result.count == 1 && market.precision == 8)
     #expect(market.format(Decimal(string: "0.00000512"), locale: Locale(identifier: "en_US")) == "0.00000512")
@@ -291,7 +291,7 @@ func loadsLiveCatalogAndReferenceData(market: MarketInstrument) async throws {
     #expect(catalog.contains { $0.id == market.id })
     let trade = try await BinanceTradeStream.snapshot(for: market)
     #expect(trade.price > 0)
-    if market.market != .spot {
+    if market.market.isContract {
         let metrics = try await ContractMetrics.fetch(for: market)
         let mark = try #require(metrics.mark)
         let index = try #require(metrics.index)

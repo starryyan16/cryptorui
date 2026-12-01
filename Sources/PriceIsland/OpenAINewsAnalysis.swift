@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import Security
 
 struct NewsAssessment: Codable, Equatable, Sendable {
     enum Impact: String, Codable, CaseIterable, Sendable {
@@ -44,51 +43,22 @@ enum OpenAINewsError: Error, Equatable {
 }
 
 enum OpenAIKeychain {
-    private static var query: [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "local.priceisland.app.openai",
-            kSecAttrAccount as String: "news-analysis"
-        ]
-    }
+    private static let credential = KeychainCredential(service: "local.priceisland.app.openai", account: "news-analysis")
 
     static func read() throws -> String? {
-        var lookup = query
-        lookup[kSecReturnData as String] = true
-        lookup[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(lookup as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data,
-              let key = String(data: data, encoding: .utf8), !key.isEmpty else {
-            throw OpenAINewsError.keychain
-        }
-        return key
+        do { return try credential.read() } catch { throw OpenAINewsError.keychain }
     }
 
-    static func save(_ key: String) throws {
-        let data = Data(key.utf8)
-        let update = [kSecValueData as String: data]
-        let status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
-        if status == errSecItemNotFound {
-            let item = query.merging(update) { _, new in new }
-            guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw OpenAINewsError.keychain }
-        } else if status != errSecSuccess {
-            throw OpenAINewsError.keychain
-        }
-    }
+    static func save(_ key: String) throws { try credential.save(key) }
 
-    static func remove() throws {
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw OpenAINewsError.keychain }
-    }
+    static func remove() throws { try credential.remove() }
 }
 
 enum OpenAINewsAnalysis {
     static let model = "gpt-6.2-astra"
     static let modelName = "GPT-6.2 Astra"
     private static let endpoint = URL(string: "https://api.openai.com/v1/responses")!
-    private static let session = URLSession(configuration: .ephemeral, delegate: DirectRequests(), delegateQueue: nil)
+    private static let session = URLSession(configuration: .ephemeral, delegate: NoHTTPRedirects(), delegateQueue: nil)
 
     private struct Input: Encodable {
         struct Story: Encodable {
@@ -193,10 +163,5 @@ enum OpenAINewsAnalysis {
             throw OpenAINewsError.badResponse
         }
         return result
-    }
-
-    private final class DirectRequests: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest) async -> URLRequest? { nil }
     }
 }

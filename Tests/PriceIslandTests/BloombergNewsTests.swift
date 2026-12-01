@@ -51,9 +51,9 @@ func fetchesBloombergCryptoFromThePublicFeed() async throws {
     let visible = CGRect(x: 0, y: 0, width: 1280, height: 756)
     let anchor = CGPoint(x: 760, y: 700)
     let withoutNews = IslandLayout.frame(expanded: true, screen: screen, visible: visible, topInset: 0,
-                                         anchor: anchor, showsContractMetrics: true, showsNews: false)
+                                         anchor: anchor, showsMarketDetails: true, showsNews: false)
     let withNews = IslandLayout.frame(expanded: true, screen: screen, visible: visible, topInset: 0,
-                                      anchor: anchor, showsContractMetrics: true, showsNews: true)
+                                      anchor: anchor, showsMarketDetails: true, showsNews: true)
     #expect(withoutNews.height == 390)
     #expect(withNews.height == 534)
     #expect(withoutNews.maxY == withNews.maxY && withNews.maxY == anchor.y)

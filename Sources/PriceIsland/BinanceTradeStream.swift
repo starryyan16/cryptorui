@@ -1,6 +1,6 @@
 import Foundation
 
-struct Trade: Equatable {
+struct Trade: Equatable, Sendable {
     let id: Int64
     let price: Decimal
     let time: Date
@@ -45,7 +45,8 @@ enum BinanceTradeStream {
     @MainActor
     static func connect(to instrument: MarketInstrument = .initial,
                         receive: @escaping @MainActor (Trade) -> Void) async throws {
-        let socket = URLSession.shared.webSocketTask(with: instrument.stream)
+        guard let url = instrument.stream else { throw URLError(.unsupportedURL) }
+        let socket = URLSession.shared.webSocketTask(with: url)
         let clock = ContinuousClock()
         var lastTrade = clock.now
         socket.maximumMessageSize = 8_192

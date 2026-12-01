@@ -5,13 +5,15 @@ import Observation
 @Observable
 final class QuoteFeed {
     enum Connection {
-        case connecting, live, reconnecting
+        case connecting, live, reconnecting, marketSnapshot, stockUnavailable
 
         var label: String {
             switch self {
             case .connecting: "连接中"
             case .live: "实时"
             case .reconnecting: "重连中"
+            case .marketSnapshot: "行情快照"
+            case .stockUnavailable: "行情暂不可用"
             }
         }
     }
@@ -19,6 +21,10 @@ final class QuoteFeed {
     private(set) var connection = Connection.connecting
     private(set) var trade: Trade?
     private(set) var history = QuoteHistory()
+    #if os(macOS)
+    private(set) var stockSnapshot: StockSnapshot?
+    private(set) var stockError: HithinkFinanceError?
+    #endif
     let instrument: MarketInstrument
     private let recordsHistory: Bool
     @ObservationIgnored private var pendingTrade: Trade?
@@ -35,6 +41,12 @@ final class QuoteFeed {
         wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         onTrade: (@MainActor (Trade) -> Void)? = nil
     ) async {
+        #if os(macOS)
+        if instrument.market == .aShares, connect == nil {
+            await followStockSnapshots(wait: wait, onTrade: onTrade)
+            return
+        }
+        #endif
         let connectToMarket = connect ?? { try await BinanceTradeStream.connect(to: self.instrument, receive: $0) }
         let snapshot = connect == nil && recordsHistory ? Task { [weak self, instrument] in
             guard let trade = try? await BinanceTradeStream.snapshot(for: instrument),
@@ -65,6 +77,44 @@ final class QuoteFeed {
             delay = min(delay * 2, 30)
         }
     }
+
+    #if os(macOS)
+    func followStockSnapshots(
+        load: (MarketInstrument) async throws -> StockSnapshot = HithinkFinance.snapshot,
+        wait: @MainActor (Duration) async throws -> Void,
+        onTrade: (@MainActor (Trade) -> Void)?
+    ) async {
+        var retry = 30
+        while !Task.isCancelled {
+            var delay = HithinkFinance.pollInterval(at: .now)
+            do {
+                let update = try await load(instrument)
+                guard !Task.isCancelled else { return }
+                if let previous = trade, update.trade.id < previous.id {
+                    try await wait(delay)
+                    continue
+                }
+                let changed = trade != update.trade
+                trade = update.trade
+                stockSnapshot = update
+                stockError = nil
+                connection = .marketSnapshot
+                retry = 30
+                let age = Date.now.timeIntervalSince(update.trade.time)
+                if changed, (-5...90).contains(age) { onTrade?(update.trade) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                let problem = error as? HithinkFinanceError ?? .unavailable
+                stockError = problem
+                connection = .stockUnavailable
+                if problem.needsKey { return }
+                retry = min(retry * 2, 300)
+                delay = max(delay, .seconds(retry))
+            }
+            do { try await wait(delay) } catch { return }
+        }
+    }
+    #endif
 
     private func receive(_ newTrade: Trade, onTrade: (@MainActor (Trade) -> Void)?) {
         if let last = pendingTrade ?? trade, newTrade.id <= last.id {

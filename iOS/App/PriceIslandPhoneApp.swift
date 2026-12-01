@@ -165,7 +165,7 @@ private struct ContractView: View {
                         .tint(gold)
                         .padding(20)
                         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 22))
-                    if island.instrument.market != .spot {
+                    if island.instrument.market.isContract {
                         ContractMetricsView(instrument: island.instrument, active: streamingInstrument != nil)
                             .id(island.instrument.id)
                     }

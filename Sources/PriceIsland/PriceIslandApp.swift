@@ -226,8 +226,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             topInset: screen.safeAreaInsets.top,
             anchor: savedScreen == nil ? nil : anchor,
             showsChart: preferences.options.showsChart,
-            showsContractMetrics: quotes.feed.instrument.market != .spot,
-            showsNews: preferences.options.showsNews
+            showsMarketDetails: quotes.feed.instrument.market != .spot,
+            showsNews: preferences.options.showsNews && quotes.feed.instrument.market != .aShares
         )
         panel.setFrame(frame, display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }

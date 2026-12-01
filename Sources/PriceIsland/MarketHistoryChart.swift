@@ -22,7 +22,8 @@ final class CandleHistory {
             series.removeAll()
             instrumentID = instrument.id
         }
-        if let time = series[interval]?.fetched, time.duration(to: .now) < .seconds(15) { return }
+        let freshness: Duration = .seconds(interval == .oneDay ? 300 : 15)
+        if let time = series[interval]?.fetched, time.duration(to: .now) < freshness { return }
         do {
             let candles = try await fetch(instrument, interval)
             guard !Task.isCancelled, instrumentID == instrument.id else { return }
@@ -43,6 +44,7 @@ struct MarketHistoryChart<LiveChart: View>: View {
     @AppStorage("PriceIsland.chartPeriod") private var period = ChartInterval.fifteenMinutes.rawValue
     private var hasLiveChart: Bool { LiveChart.self != EmptyView.self }
     private var interval: ChartInterval? {
+        if instrument.market == .aShares { return .oneDay }
         if hasLiveChart && period == "live" { return nil }
         return ChartInterval(rawValue: period) ?? .fifteenMinutes
     }
@@ -50,19 +52,21 @@ struct MarketHistoryChart<LiveChart: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(interval == nil ? "分时走势" : "K 线")
+                Text(instrument.market == .aShares ? "日 K · 不复权" : (interval == nil ? "分时走势" : "K 线"))
                     .font(.caption.weight(.semibold))
                 Spacer()
-                Picker("图表周期", selection: Binding(get: { interval?.rawValue ?? "live" }, set: { period = $0 })) {
-                    if hasLiveChart { Text("实时").tag("live") }
-                    Text("15min").tag(ChartInterval.fifteenMinutes.rawValue)
-                    Text("1h").tag(ChartInterval.oneHour.rawValue)
+                if instrument.market != .aShares {
+                    Picker("图表周期", selection: Binding(get: { interval?.rawValue ?? "live" }, set: { period = $0 })) {
+                        if hasLiveChart { Text("实时").tag("live") }
+                        Text("15min").tag(ChartInterval.fifteenMinutes.rawValue)
+                        Text("1h").tag(ChartInterval.oneHour.rawValue)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .controlSize(.small)
+                    .frame(width: hasLiveChart ? 156 : 118)
+                    .accessibilityIdentifier("chart-period")
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(width: hasLiveChart ? 156 : 118)
-                .accessibilityIdentifier("chart-period")
             }
             if let interval {
                 let series = history.snapshot(for: instrument, interval: interval)
@@ -71,7 +75,7 @@ struct MarketHistoryChart<LiveChart: View>: View {
                         guard active else { return }
                         while !Task.isCancelled {
                             await history.load(for: instrument, interval: interval)
-                            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                            do { try await Task.sleep(for: .seconds(interval == .oneDay ? 300 : 15)) } catch { return }
                         }
                     }
             } else {
