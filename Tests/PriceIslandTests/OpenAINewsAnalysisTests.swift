@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import PriceIsland
@@ -111,4 +112,19 @@ func analyzesMatchingNewsAndReusesTheSameAnalysisForAnotherMove() async throws {
     #expect(await lookupEvents.next() == true)
     try await waitForAssessment(change: -Decimal(4) / 100)
     #expect(callsCount == 1)
+}
+
+@Test @MainActor func registersCommandVForTheActiveTextField() throws {
+    let shortcut = try #require(PriceIslandApp.makeMainMenu().items
+        .compactMap(\.submenu).flatMap(\.items).first { $0.keyEquivalent == "v" })
+    #expect(shortcut.keyEquivalentModifierMask == .command)
+    #expect(shortcut.action == #selector(NSText.paste(_:)))
+    #expect(shortcut.target == nil)
+}
+
+@Test @MainActor func importsOnlyCompleteSingleLineKeysFromTheClipboard() {
+    #expect(OpenAIAnalysisSettings.normalizedAPIKey("  sk-fixture-paste-test\r\n") == "sk-fixture-paste-test")
+    for invalid in [nil, "", "sk-", "not-an-api-key", "sk-abc def", "sk-test\nsk-test"] {
+        #expect(OpenAIAnalysisSettings.normalizedAPIKey(invalid) == nil)
+    }
 }

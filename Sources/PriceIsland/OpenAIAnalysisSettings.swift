@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct OpenAIAnalysisSettings: View {
@@ -17,9 +18,13 @@ struct OpenAIAnalysisSettings: View {
             }
             Text("异动有匹配新闻时，向 OpenAI 发送公开标题和时间进行分析。API 按用量计费。")
                 .font(.caption).foregroundStyle(.secondary)
-            SecureField("输入 OpenAI API 密钥", text: $key)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityIdentifier("openai-news-key")
+            HStack {
+                SecureField("输入 OpenAI API 密钥", text: $key)
+                    .textFieldStyle(.roundedBorder)
+                    .accessibilityIdentifier("openai-news-key")
+                Button("粘贴密钥", action: paste)
+                    .accessibilityIdentifier("openai-paste-key")
+            }
             HStack {
                 Button("保存密钥", action: save)
                     .buttonStyle(.borderedProminent)
@@ -43,13 +48,29 @@ struct OpenAIAnalysisSettings: View {
         }
     }
 
+    private func paste() {
+        guard let pasted = Self.normalizedAPIKey(NSPasteboard.general.string(forType: .string)) else {
+            message = "剪贴板里没有完整的 OpenAI API 密钥。"
+            return
+        }
+        key = pasted
+        message = nil
+    }
+
+    static func normalizedAPIKey(_ value: String?) -> String? {
+        guard let candidate = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              candidate.hasPrefix("sk-"), candidate.count > 3,
+              !candidate.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
+        return candidate
+    }
+
     private func save() {
-        guard trimmedKey.hasPrefix("sk-"), !trimmedKey.contains(where: \.isWhitespace) else {
+        guard let validKey = Self.normalizedAPIKey(trimmedKey) else {
             message = "请输入完整的 OpenAI API 密钥。"
             return
         }
         do {
-            try OpenAIKeychain.save(trimmedKey)
+            try OpenAIKeychain.save(validKey)
             hasKey = true
             key = ""
             message = nil
