@@ -55,7 +55,7 @@ def client_for(operation, api):
             if code in (502, 503, 504, 326):
                 self.connectionClosed()
             elif reqId == 1 and code != 10167:
-                if code in (354, 10089, 10168, 10186):
+                if code in (354, 2188, 10089, 10168, 10186):
                     self.failure = "permission"
                 elif code == 162 and any("permission" in str(value).lower() for value in details):
                     self.failure = "permission"

@@ -46,6 +46,12 @@ class MarketAdapterTests(unittest.TestCase):
             self.assertEqual("permission", client.failure)
             self.assertTrue(client.done.is_set())
 
+    def test_historical_subscription_error_uses_the_code_in_any_language(self):
+        client = self.client("candles")
+        client.error(1, 1796130803049, 2188, "要获取实时历史数据，需要额外订阅该API。", "")
+        self.assertEqual("permission", client.failure)
+        self.assertTrue(client.done.is_set())
+
     def test_historical_data_waits_for_completion(self):
         client = self.client("candles")
         client.historicalData(1, SimpleNamespace(date="20261127", open=358.21, high=359.5,
