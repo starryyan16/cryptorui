@@ -10,7 +10,9 @@ struct CandlePriceScale {
     private let usesFixedStep: Bool
 
     init?(_ candles: [MarketCandle], fixedStep: Decimal? = nil) {
-        guard let low = candles.map(\.low).min(), let high = candles.map(\.high).max() else { return nil }
+        guard let range = MarketCandle.priceRange(in: candles) else { return nil }
+        let low = range.lowerBound
+        let high = range.upperBound
         let fixedPrices = fixedStep.flatMap { Self.alignedPrices(low: low, high: high, step: $0) }
         prices = fixedPrices ?? [high, low + (high - low) / 2, low]
         self.low = fixedPrices?.last ?? low
@@ -330,7 +332,7 @@ struct CandlePlot: View {
 
     private func timeLabel(_ time: Date) -> String {
         switch interval {
-        case .fifteenMinutes: return time.formatted(date: .omitted, time: .shortened)
+        case .oneMinute, .fifteenMinutes: return time.formatted(date: .omitted, time: .shortened)
         case .oneHour: return time.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
         case .oneDay:
             var style = Date.FormatStyle().month(.twoDigits).day(.twoDigits)

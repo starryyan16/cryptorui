@@ -52,14 +52,44 @@ func loadsExchangeKlinesForSelectedMarketAndInterval(instrument: MarketInstrumen
     }
 }
 
+@Test func minutePeriodUsesBinanceOneMinuteKlines() throws {
+    #expect(ChartInterval.intraday.map(\.title) == ["1min", "15min", "1h"])
+    #expect(ChartInterval.oneMinute.seconds == 60)
+    for instrument in instruments {
+        let url = try instrument.market.url("klines", symbol: instrument.symbol,
+                                            interval: ChartInterval.oneMinute.rawValue, limit: 36)
+        let parameters = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        #expect(parameters.contains(URLQueryItem(name: "interval", value: "1m")))
+    }
+}
+
+@Test func chartExtremaFollowCandleWicksInsteadOfAxisOrLastBar() throws {
+    let values = [
+        MarketCandle(openTime: .now, open: 60_800, high: 61_234, low: 60_455, close: 61_000),
+        MarketCandle(openTime: .now, open: 60_890, high: 61_120, low: 59_876, close: 60_200),
+        MarketCandle(openTime: .now, open: 60_145, high: 60_700, low: 60_040, close: 60_500)
+    ]
+    #expect(MarketCandle.priceRange(in: values) == Decimal(59_876)...Decimal(61_234))
+    let scale = try #require(CandlePriceScale(values, fixedStep: 1_000))
+    #expect(scale.high == 62_000)
+    #expect(scale.low == 59_000)
+    #expect(MarketCandle.priceRange(in: []) == nil)
+}
+
 @Test @MainActor func isolatesChartHistoryByIntervalAndMarket() async {
     let history = CandleHistory()
     let btc = instruments[0]
     let eth = instruments[1]
     let quarter = MarketCandle(openTime: .now, open: 9, high: 12, low: 8, close: 10)
     let hour = MarketCandle(openTime: .now, open: 7, high: 13, low: 6, close: 10)
+    let minute = MarketCandle(openTime: .now, open: 9, high: 11, low: 9, close: 10)
     await history.load(for: btc, interval: .fifteenMinutes) { _, _ in [quarter] }
     #expect(history.snapshot(for: btc, interval: .oneHour).candles.isEmpty)
+    #expect(history.snapshot(for: btc, interval: .oneMinute).candles.isEmpty)
+    await history.load(for: btc, interval: .oneMinute) { _, interval in
+        #expect(interval == .oneMinute)
+        return [minute]
+    }
     await history.load(for: btc, interval: .oneHour) { _, _ in [hour] }
     await history.load(for: btc, interval: .fifteenMinutes) { _, _ in
         Issue.record("Switching back to a fresh interval should reuse its candles")
@@ -67,6 +97,8 @@ func loadsExchangeKlinesForSelectedMarketAndInterval(instrument: MarketInstrumen
     }
     #expect(history.snapshot(for: btc, interval: .fifteenMinutes).candles == [quarter])
     #expect(history.snapshot(for: btc, interval: .oneHour).candles == [hour])
+    #expect(MarketCandle.priceRange(in: history.snapshot(for: btc, interval: .oneMinute).candles) == Decimal(9)...Decimal(11))
+    #expect(MarketCandle.priceRange(in: history.snapshot(for: btc, interval: .oneHour).candles) == Decimal(6)...Decimal(13))
     #expect(history.snapshot(for: eth, interval: .oneHour).candles.isEmpty)
     await history.load(for: eth, interval: .oneHour) { _, _ in throw URLError(.timedOut) }
     #expect(history.snapshot(for: eth, interval: .oneHour).failed)

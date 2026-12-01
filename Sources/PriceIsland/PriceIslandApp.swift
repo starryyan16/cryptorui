@@ -234,7 +234,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             showsChart: preferences.options.showsChart,
             showsMarketDetails: quotes.feed.instrument.market != .spot,
             showsNews: preferences.options.showsNews && !quotes.feed.instrument.market.isStock,
-            showsPosition: positions.position(for: quotes.feed.instrument) != nil
+            showsPosition: positions.position(for: quotes.feed.instrument) != nil,
+            showsCandleSummary: !quotes.feed.instrument.market.isStock
         )
         panel.setFrame(frame, display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }

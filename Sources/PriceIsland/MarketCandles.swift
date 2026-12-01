@@ -1,12 +1,25 @@
 import Foundation
 
 enum ChartInterval: String, CaseIterable, Sendable {
+    case oneMinute = "1m"
     case fifteenMinutes = "15m"
     case oneHour = "1h"
     case oneDay = "1d"
 
+    static let intraday: [Self] = [.oneMinute, .fifteenMinutes, .oneHour]
+
+    var title: String {
+        switch self {
+        case .oneMinute: "1min"
+        case .fifteenMinutes: "15min"
+        case .oneHour: "1h"
+        case .oneDay: "日 K"
+        }
+    }
+
     var seconds: TimeInterval {
         switch self {
+        case .oneMinute: 60
         case .fifteenMinutes: 900
         case .oneHour: 3_600
         case .oneDay: 86_400
@@ -20,6 +33,12 @@ struct MarketCandle: Equatable, Sendable {
     let high: Decimal
     let low: Decimal
     let close: Decimal
+
+    static func priceRange(in candles: [Self]) -> ClosedRange<Decimal>? {
+        guard let low = candles.lazy.map(\.low).min(),
+              let high = candles.lazy.map(\.high).max(), low <= high else { return nil }
+        return low...high
+    }
 
     static func fetch(for instrument: MarketInstrument, interval: ChartInterval) async throws -> [Self] {
         #if os(macOS)
