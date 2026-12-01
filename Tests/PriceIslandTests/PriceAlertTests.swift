@@ -13,7 +13,7 @@ import Testing
     }
 }
 
-@Test @MainActor func triggersInclusiveThresholdsOnlyOnceAndPersistsThem() throws {
+@Test @MainActor func triggersInclusiveThresholdsOnceAndPersistsTheirRemoval() throws {
     let suite = "PriceAlertTests.\(UUID().uuidString)"
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -35,9 +35,10 @@ import Testing
     #expect(notifications.map { $0.0.direction } == [.above, .below])
     #expect(notifications.map { $0.1 } == [105, 94])
     #expect(alerts.armedInstruments == [spot])
+    #expect(alerts.rules.map(\.instrument) == [spot])
 
     let reopened = PriceAlerts(defaults: defaults) { notifications.append(($0, $1)) }
-    #expect(reopened.rules.filter { $0.triggeredAt != nil }.count == 2)
+    #expect(reopened.rules.map(\.instrument) == [spot])
     reopened.observe(120, for: future)
     #expect(notifications.count == 2)
     let id = try #require(reopened.rules.first { $0.instrument == spot }?.id)
@@ -45,6 +46,38 @@ import Testing
     reopened.observe(106, for: spot)
     #expect(notifications.count == 2)
     #expect(PriceAlerts(defaults: defaults) { _, _ in }.armedInstruments.isEmpty)
+}
+
+@Test @MainActor func migratesLegacyCompletedAlertsWithoutNotifyingAgain() throws {
+    let suite = "PriceAlertTests.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let key = "PriceIsland.priceAlerts"
+    let completed = PriceAlert(instrument: .initial, target: 101, direction: .above, triggeredAt: .now)
+    let pending = PriceAlert(instrument: .initial, target: 110, direction: .above)
+    defaults.set(try JSONEncoder().encode([completed, pending]), forKey: key)
+    let alerts = PriceAlerts(defaults: defaults) { _, _ in Issue.record("No completed alert should ring again") }
+    alerts.observe(105, for: .initial)
+    #expect(alerts.rules.map(\.id) == [pending.id])
+    let encoded = try #require(defaults.data(forKey: key))
+    #expect(try JSONDecoder().decode([PriceAlert].self, from: encoded).map(\.id) == [pending.id])
+}
+
+@Test @MainActor func consumesAllMatchingAlertsBeforeDispatchingNotifications() throws {
+    let suite = "PriceAlertTests.\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var notified: [Decimal] = []
+    let alerts = PriceAlerts(defaults: defaults) { alert, _ in
+        #expect(PriceAlerts(defaults: defaults) { _, _ in }.rules.isEmpty)
+        notified.append(alert.target)
+    }
+    alerts.add(for: .initial, target: 105, direction: .above, reference: 100)
+    alerts.add(for: .initial, target: 106, direction: .above, reference: 100)
+    alerts.observe(107, for: .initial)
+    alerts.observe(108, for: .initial)
+    #expect(notified == [106, 105])
+    #expect(alerts.rules.isEmpty)
 }
 
 @Test @MainActor func determinesAutomaticDirectionFromTheFirstObservedPrice() throws {
@@ -60,6 +93,7 @@ import Testing
     #expect(alerts.rules.first?.direction == .below)
     alerts.observe(90, for: .initial)
     #expect(triggered == [100, 90])
+    #expect(alerts.rules.isEmpty)
 }
 
 @Test @MainActor func observesCrossingEvenWhenTheNextTradeReplacesItInDisplay() async throws {

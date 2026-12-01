@@ -42,7 +42,7 @@ struct PriceAlertsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Text("自动根据当前成交价判断涨跌方向。达到或越过目标价后提醒一次。")
+                Text("自动根据当前成交价判断涨跌方向。到价后仅提醒一次，并自动移除该提醒。")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("添加提醒", action: add)
@@ -93,8 +93,6 @@ struct PriceAlertsView: View {
                                 VStack(alignment: .trailing, spacing: 4) {
                                     Text("\(alert.direction.title) \(alert.targetText) \(alert.instrument.quote)")
                                         .font(.subheadline.monospacedDigit())
-                                    Text(alert.triggeredAt == nil ? "待触发" : "已触发")
-                                        .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Button(role: .destructive) { alerts.remove(alert.id) } label: {
                                     Image(systemName: "trash")

@@ -24,7 +24,7 @@ struct PriceAlert: Codable, Identifiable {
     let target: Decimal
     var direction: PriceAlertDirection
     var createdAt = Date.now
-    var triggeredAt: Date?
+    var triggeredAt: Date? // Used to discard completed alerts saved by older versions.
 
     // Keep the precision entered by the user even when it exceeds the exchange tick size.
     var targetText: String { target.formatted(.number.precision(.fractionLength(0...38))) }
@@ -55,14 +55,16 @@ final class PriceAlerts {
     init(defaults: UserDefaults = .standard, notify: @escaping @MainActor (PriceAlert, Decimal) -> Void) {
         self.defaults = defaults
         self.notify = notify
-        rules = defaults.data(forKey: Self.key)
+        let saved = defaults.data(forKey: Self.key)
             .flatMap { try? JSONDecoder().decode([PriceAlert].self, from: $0) } ?? []
+        rules = saved.filter { $0.triggeredAt == nil }
+        if rules.count != saved.count { save() }
     }
 
     var armedInstruments: [MarketInstrument] {
         var seen = Set<String>()
         return rules.compactMap { rule in
-            guard rule.triggeredAt == nil, seen.insert(rule.instrument.id).inserted else { return nil }
+            guard seen.insert(rule.instrument.id).inserted else { return nil }
             return rule.instrument
         }
     }
@@ -95,7 +97,7 @@ final class PriceAlerts {
         var triggered: [PriceAlert] = []
         var changed = false
         for index in updated.indices {
-            guard updated[index].instrument.id == instrument.id, updated[index].triggeredAt == nil else { continue }
+            guard updated[index].instrument.id == instrument.id else { continue }
             if let tradedAt, tradedAt < updated[index].createdAt { continue }
             let target = updated[index].target
             if updated[index].direction == .automatic {
@@ -104,13 +106,13 @@ final class PriceAlerts {
             }
             let reached = updated[index].direction == .above ? price >= target : price <= target
             if reached {
-                updated[index].triggeredAt = .now
                 triggered.append(updated[index])
                 changed = true
             }
         }
         guard changed else { return }
-        rules = updated
+        let completed = Set(triggered.map(\.id))
+        rules = updated.filter { !completed.contains($0.id) }
         save()
         for alert in triggered { notify(alert, price) }
         updateStreams()
@@ -131,7 +133,7 @@ final class PriceAlerts {
                 let feed = QuoteFeed(instrument: instrument)
                 await feed.follow(onTrade: { [weak self] trade in
                     guard let self, monitoring, !Task.isCancelled else { return }
-                    observe(trade.price, for: instrument)
+                    observe(trade.price, for: instrument, tradedAt: trade.time)
                 })
             }
         }
