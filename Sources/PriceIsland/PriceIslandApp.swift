@@ -21,6 +21,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
     private var marketPicker: NSWindow?
     private var alertWindow: NSWindow?
     private let alerts = PriceAlerts.shared
+    private let watch = MarketNewsWatch()
     private var panel: NSPanel?
     private var hostingView: NSHostingView<IslandView>?
     private var statusItem: NSStatusItem?
@@ -42,9 +43,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         PriceAlertNotifications.register()
+        updateNewsWatch()
         alerts.setMonitoring(!quotes.display.isPaused)
         preferences.onChange = { [weak self] oldOptions in
             guard let self else { return }
+            if oldOptions.showsNews != preferences.options.showsNews { updateNewsWatch() }
             if oldOptions.appearance != preferences.options.appearance { applyAppearance() }
             if oldOptions.expandsOnHover != preferences.options.expandsOnHover {
                 pointerChanged()
@@ -83,6 +86,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         alerts.setMonitoring(false)
+        watch.setActive(false)
         quotes.stop()
         hoverTask?.cancel()
         panel?.orderOut(nil)
@@ -148,6 +152,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             feed: quotes.feed,
             display: quotes.display,
             preferences: preferences,
+            watch: watch,
             expanded: expanded && visible,
             pinned: expansion.pinned,
             toggleDetails: { [weak self] in self?.toggleDetails() },
@@ -215,9 +220,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func togglePause() {
         quotes.togglePause()
+        updateNewsWatch()
         alerts.setMonitoring(!quotes.display.isPaused)
         pauseItem?.title = quotes.display.actionTitle
         hostingView?.rootView = islandView
+    }
+
+    private func updateNewsWatch() {
+        watch.setActive(!quotes.display.isPaused && preferences.options.showsNews)
     }
 
     @objc private func toggleVisibility() {

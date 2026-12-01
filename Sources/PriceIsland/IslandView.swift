@@ -41,6 +41,7 @@ struct IslandView: View {
     let feed: QuoteFeed
     let display: QuoteDisplay
     let preferences: IslandPreferences
+    let watch: MarketNewsWatch
     let expanded: Bool
     let pinned: Bool
     let toggleDetails: () -> Void
@@ -188,7 +189,8 @@ struct IslandView: View {
             }
 
             if preferences.options.showsNews {
-                BloombergNewsView(briefing: news, active: !display.isPaused, colors: colors)
+                BloombergNewsView(briefing: news, watch: watch, instrument: instrument,
+                                  active: !display.isPaused, colors: colors)
             }
 
             Divider()

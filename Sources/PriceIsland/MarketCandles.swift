@@ -20,7 +20,11 @@ struct MarketCandle: Equatable, Sendable {
     let close: Decimal
 
     static func fetch(for instrument: MarketInstrument, interval: ChartInterval) async throws -> [Self] {
-        let url = instrument.market.url("klines", symbol: instrument.symbol, interval: interval.rawValue, limit: 36)
+        try await fetch(for: instrument, interval: interval.rawValue, limit: 36)
+    }
+
+    static func fetch(for instrument: MarketInstrument, interval: String, limit: Int) async throws -> [Self] {
+        let url = instrument.market.url("klines", symbol: instrument.symbol, interval: interval, limit: limit)
         return try decode(await BinancePublicData.load(url))
     }
 
