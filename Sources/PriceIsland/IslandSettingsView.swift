@@ -111,6 +111,8 @@ struct IslandSettingsView: View {
                 Toggle("鼠标悬停时展开", isOn: $preferences.options.expandsOnHover)
                 Divider()
                 Toggle("显示行情图表", isOn: $preferences.options.showsChart)
+                Divider()
+                Toggle("显示彭博快讯", isOn: $preferences.options.showsNews)
             }
         case .general:
             group {

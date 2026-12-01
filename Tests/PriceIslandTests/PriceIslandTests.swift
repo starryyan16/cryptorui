@@ -166,14 +166,14 @@ func centersBelowTheMenuBarAndCameraHousing(expanded: Bool) {
     #expect(notched.maxY == 981)
     #expect(external.midX == screen.midX)
     #expect(external.maxY == 984)
-    #expect(notched.height == (expanded ? 330 : 42))
+    #expect(notched.height == (expanded ? 474 : 42))
 }
 
 @Test(arguments: [true, false])
 func keepsDraggedPositionAcrossPanelSizes(expanded: Bool) {
     let screen = CGRect(x: -1_280, y: 200, width: 1_280, height: 832)
     let visible = CGRect(x: -1_280, y: 260, width: 1_280, height: 730)
-    let anchor = CGPoint(x: -850, y: 610)
+    let anchor = CGPoint(x: -850, y: 820)
     let frame = IslandLayout.frame(expanded: expanded, screen: screen, visible: visible,
                                    topInset: 45, anchor: anchor)
 
@@ -234,6 +234,7 @@ func expandedPanelKeepsTheHoveredAreaInsideAtEveryEdge(showsChart: Bool) {
     #expect(preferences.options.expandsOnHover)
     preferences.options.appearance = .dark
     preferences.options.showsChart = false
+    preferences.options.showsNews = false
     preferences.options.expandsOnHover = false
     preferences.options.showsCompactStatus = false
     #expect(IslandPreferences(defaults: defaults).options == preferences.options)

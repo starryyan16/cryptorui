@@ -21,6 +21,12 @@ struct IslandOptions: Codable, Equatable {
     var showsCompactStatus = true
     var expandsOnHover = true
     var showsChart = true
+    private var newsVisibility: Bool?
+
+    var showsNews: Bool {
+        get { newsVisibility ?? true }
+        set { newsVisibility = newValue }
+    }
 }
 
 @MainActor

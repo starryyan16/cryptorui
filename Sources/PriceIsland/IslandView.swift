@@ -55,6 +55,7 @@ struct IslandView: View {
     @Environment(\.colorScheme) private var systemScheme
     @GestureState private var dragging = false
     @State private var candleHistory = CandleHistory()
+    @State private var news = BloombergBriefing()
 
     private var scheme: ColorScheme { preferences.options.appearance.colorScheme ?? systemScheme }
     private var colors: IslandColors { IslandColors(scheme: scheme) }
@@ -71,7 +72,13 @@ struct IslandView: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: expanded ? 24 : 17)
         VStack(spacing: 0) {
-            if expanded { dashboard } else { compact }
+            if expanded {
+                ScrollView { dashboard }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .clipShape(shape)
+            } else {
+                compact
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(.regularMaterial, in: shape)
@@ -178,6 +185,10 @@ struct IslandView: View {
                 ContractMetricsView(instrument: instrument, active: !display.isPaused)
                     .id(instrument.id)
                     .padding(.horizontal, 3)
+            }
+
+            if preferences.options.showsNews {
+                BloombergNewsView(briefing: news, active: !display.isPaused, colors: colors)
             }
 
             Divider()

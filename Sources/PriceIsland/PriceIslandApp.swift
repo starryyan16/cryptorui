@@ -50,7 +50,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
                 pointerChanged()
                 updateExpansion()
             }
-            if oldOptions.showsChart != preferences.options.showsChart { placePanel() }
+            if oldOptions.showsChart != preferences.options.showsChart
+                || oldOptions.showsNews != preferences.options.showsNews { placePanel() }
         }
         showQuotes()
     }
@@ -205,7 +206,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             topInset: screen.safeAreaInsets.top,
             anchor: savedScreen == nil ? nil : anchor,
             showsChart: preferences.options.showsChart,
-            showsContractMetrics: quotes.feed.instrument.market != .spot
+            showsContractMetrics: quotes.feed.instrument.market != .spot,
+            showsNews: preferences.options.showsNews
         )
         panel.setFrame(frame, display: true)
         if !panel.isVisible { panel.orderFrontRegardless() }
