@@ -128,6 +128,10 @@ private struct ContractView: View {
         .accessibilityLabel("选择交易对，当前 \(island.instrument.symbol) \(island.instrument.subtitle)")
     }
 
+    private var activityLocation: String {
+        UIDevice.current.userInterfaceIdiom == .pad ? "锁屏" : "主屏幕或锁屏"
+    }
+
     private var activeView: some View {
         NavigationStack {
             ScrollView {
@@ -208,13 +212,15 @@ private struct ContractView: View {
                         Text(refreshNotice).font(.footnote).foregroundStyle(.secondary)
                     } else {
                         Text(island.usesBroadcast
-                             ? "回到主屏幕或锁屏即可查看实时活动。推送服务每分钟发送一次成交价，送达时间由 iOS 决定。"
-                             : "回到主屏幕或锁屏后，iOS 会择机刷新报价。两次刷新之间可查看上次成交时间和过期标记。")
+                             ? "可在\(activityLocation)查看实时活动。推送服务每分钟发送一次成交价，送达时间由系统决定。"
+                             : "可在\(activityLocation)查看实时活动。系统会择机刷新报价，期间可查看上次成交时间和过期标记。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 .padding(.horizontal, 22)
                 .padding(.vertical, 32)
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
             .navigationTitle("cryptorui灵动岛")
             .navigationBarTitleDisplayMode(.inline)

@@ -1,6 +1,6 @@
-# 在 iPhone 上使用 cryptorui灵动岛
+# 在 iPhone 和 iPad 上使用 cryptorui灵动岛
 
-打开 App，点当前交易对即可在 Binance 现货、U 本位合约和币本位合约中搜索。首次默认选择 BTCUSDT U 本位永续。点「开启」后显示该交易对的报价，回到主屏幕或锁屏后可以查看实时活动。最低系统版本为 iOS 18。
+打开 App，点当前交易对即可在 Binance 现货、U 本位合约和币本位合约中搜索。首次默认选择 BTCUSDT U 本位永续。点「开启」后可以查看报价，在图表中切换 1min、15min 和 1h 周期。iPad 支持横屏和竖屏，实时活动显示在锁屏。支持灵动岛的 iPhone 也可以在灵动岛查看报价。最低系统版本为 iOS 18 或 iPadOS 18。
 
 ## 安装 iOS SDK
 
@@ -13,11 +13,11 @@ xcodebuild -showsdks
 xcrun --sdk iphoneos --show-sdk-path
 ```
 
-## 签名并安装到自己的 iPhone
+## 签名并安装到自己的 iPhone 或 iPad
 
 1. 在 Xcode → Settings → Accounts 登录 Apple 账户，选中开发团队。打开 **Manage Certificates**，已有 **Apple Development** 证书即可使用，也可以点「+」创建。运行 `security find-identity -v -p codesigning` 可查看钥匙串中带私钥的有效签名身份。使用自己的 iPhone 测试本地实时活动，可以选择 Personal Team。[Apple 证书说明](https://developer.apple.com/documentation/xcode/sharing-your-teams-signing-certificates) · [个人团队说明](https://developer.apple.com/help/account/basics/about-your-developer-account)
 2. 打开同目录的 **PriceIsland.xcodeproj**。在两个 targets（PriceIslandPhone 和 PriceIslandWidget）的 **Signing & Capabilities** 中勾选 **Automatically manage signing**，并选择同一个 Team。若默认 Bundle ID 已被占用，在本目录创建 `Local.xcconfig`，写入 `PRICE_ISLAND_APP_ID = com.yourname.btcisland`，将示例换成自己的唯一标识；扩展会自动追加 `.widget`。
-3. 将 iPhone 连接到 Mac，按设备提示完成配对并启用开发者模式。选择 **PriceIslandPhone** scheme 和自己的 iPhone，点击运行。只想先看界面时，可选择带灵动岛的 iPhone 模拟器，模拟器运行无需开发签名。[Apple 真机运行指南](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
+3. 将 iPhone 或 iPad 连接到 Mac，按设备提示完成配对，并在设备的「设置 → 隐私与安全性」启用开发者模式。选择 **PriceIslandPhone** scheme 和对应设备，点击运行。只想先看界面时，可选择带灵动岛的 iPhone 模拟器，模拟器运行无需开发签名。[Apple 真机运行指南](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
 
 ## 暂停或关闭行情
 

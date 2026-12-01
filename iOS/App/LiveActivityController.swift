@@ -126,7 +126,7 @@ final class LiveActivityController {
 
     private func request(_ quote: PerpetualQuote, paused: Bool) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            message = "实时活动未获允许。可在此查看行情，或在 iPhone 设置中开启实时活动。"
+            message = "实时活动未获允许。可在此查看行情，或在系统设置中开启实时活动。"
             return
         }
         do {
@@ -216,7 +216,7 @@ final class LiveActivityController {
         guard ActivitySession.permitsLocalRefresh(paused: false, broadcasts: usesBroadcast)
                 || !PriceAlerts.shared.armedInstruments.isEmpty else { return }
         guard UIApplication.shared.backgroundRefreshStatus == .available else {
-            refreshNotice = "后台 App 刷新当前不可用。可检查 iPhone 的后台 App 刷新设置和低电量模式。"
+            refreshNotice = "后台 App 刷新当前不可用。可检查后台 App 刷新设置和低电量模式。"
             return
         }
         do {
