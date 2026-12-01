@@ -82,9 +82,10 @@ struct MarketHistoryChart<LiveChart: View>: View {
 
     @ViewBuilder
     private func candleBody(_ series: CandleHistory.Series, interval: ChartInterval) -> some View {
-        if !series.candles.isEmpty {
-            CandlePlot(candles: series.candles, interval: interval, quoteUnit: instrument.quote, stale: series.failed)
-                .frame(height: plotHeight)
+        if let scale = CandlePriceScale(series.candles, fixedStep: CandlePriceScale.fixedStep(for: instrument)) {
+            CandlePlot(candles: series.candles, scale: scale, interval: interval,
+                       quoteUnit: instrument.quote, stale: series.failed)
+                .frame(height: max(plotHeight, scale.minimumPlotHeight))
                 .accessibilityIdentifier("candle-plot")
         } else {
             Text(!active ? "已暂停刷新" : series.failed ? "K 线加载失败，稍后重试" :

@@ -3,22 +3,53 @@ import SwiftUI
 struct CandlePriceScale {
     let low: Decimal
     let high: Decimal
+    let prices: [Decimal]
+    private let usesFixedStep: Bool
 
-    init?(_ candles: [MarketCandle]) {
+    init?(_ candles: [MarketCandle], fixedStep: Decimal? = nil) {
         guard let low = candles.map(\.low).min(), let high = candles.map(\.high).max() else { return nil }
-        self.low = low
-        self.high = high
+        let fixedPrices = fixedStep.flatMap { Self.alignedPrices(low: low, high: high, step: $0) }
+        prices = fixedPrices ?? [high, low + (high - low) / 2, low]
+        self.low = fixedPrices?.last ?? low
+        self.high = fixedPrices?.first ?? high
+        usesFixedStep = fixedPrices != nil
     }
 
-    var prices: [Decimal] { [high, low + (high - low) / 2, low] }
+    static func fixedStep(for instrument: MarketInstrument) -> Decimal? {
+        guard instrument.base == "BTC", ["USD", "USDT", "USDC"].contains(instrument.quote) else { return nil }
+        return 1_000
+    }
+
+    private static func alignedPrices(low: Decimal, high: Decimal, step: Decimal) -> [Decimal]? {
+        guard step > 0 else { return nil }
+        var lowUnits = low / step
+        var highUnits = high / step
+        var lower = Decimal()
+        var upper = Decimal()
+        NSDecimalRound(&lower, &lowUnits, 0, .down)
+        NSDecimalRound(&upper, &highUnits, 0, .up)
+
+        if upper - lower < 2 {
+            if lower > 0, lowUnits - lower <= upper - highUnits { lower -= 1 }
+            upper = lower + 2
+        }
+        let intervals = upper - lower
+        guard intervals <= 100 else { return nil }
+        let count = NSDecimalNumber(decimal: intervals).intValue
+        return (0...count).map { (upper - Decimal($0)) * step }
+    }
 
     func labels(locale: Locale = .current) -> [String] {
-        prices.map { $0.formatted(.number.precision(.fractionLength(2...18)).locale(locale)) }
+        let precision = (usesFixedStep ? 0 : 2)...18
+        return prices.map { $0.formatted(.number.precision(.fractionLength(precision)).locale(locale)) }
     }
+
+    var minimumPlotHeight: CGFloat { 34 + CGFloat(prices.count - 1) * 14 }
 
     func guides(height: CGFloat) -> [CGFloat] {
         let inset = min(8, height / 2)
-        return [inset, height / 2, height - inset]
+        let distance = (height - 2 * inset) / CGFloat(prices.count - 1)
+        return prices.indices.map { inset + CGFloat($0) * distance }
     }
 
     func y(for price: Decimal, height: CGFloat) -> CGFloat {
@@ -31,6 +62,7 @@ struct CandlePriceScale {
 
 struct CandlePlot: View {
     let candles: [MarketCandle]
+    let scale: CandlePriceScale
     let interval: ChartInterval
     let quoteUnit: String
     let stale: Bool
@@ -40,10 +72,9 @@ struct CandlePlot: View {
     var body: some View {
         let rising = scheme == .dark ? Color(red: 0.35, green: 0.82, blue: 0.74) : Color(red: 0, green: 0.42, blue: 0.38)
         let falling = scheme == .dark ? Color(red: 1, green: 0.71, blue: 0.43) : Color(red: 0.64, green: 0.29, blue: 0.08)
-        let scale = CandlePriceScale(candles)
-        let labels = scale?.labels() ?? []
+        let labels = scale.labels()
         Canvas { context, size in
-            guard let first = candles.first, let last = candles.last, let scale, size.height >= 42 else { return }
+            guard let first = candles.first, let last = candles.last, size.height >= 42 else { return }
             let labelTexts = labels.map { value in
                 var resolved = context.resolve(Text(value).font(.system(size: 10, weight: .medium).monospacedDigit()))
                 resolved.shading = .color(.secondary)

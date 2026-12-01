@@ -115,3 +115,21 @@ func loadsExchangeKlinesForSelectedMarketAndInterval(instrument: MarketInstrumen
     #expect(flatScale.y(for: low, height: 137) == 68.5)
     #expect(flatScale.guides(height: 137) == [8, 68.5, 129])
 }
+
+@Test func bitcoinGuideLinesStayOnMultiplesOfOneThousand() throws {
+    let candle = MarketCandle(openTime: .now, open: 59_800, high: 60_985, low: 57_831, close: 59_700)
+    let scale = try #require(CandlePriceScale([candle], fixedStep: CandlePriceScale.fixedStep(for: .initial)))
+    #expect(scale.prices == [61_000, 60_000, 59_000, 58_000, 57_000])
+    #expect(scale.labels(locale: Locale(identifier: "en_US")) == ["61,000", "60,000", "59,000", "58,000", "57,000"])
+    #expect(scale.guides(height: 100) == scale.prices.map { scale.y(for: $0, height: 100) })
+    #expect(scale.low <= candle.low && scale.high >= candle.high)
+    #expect(CandlePriceScale.fixedStep(for: instruments[1]) == nil)
+    #expect(CandlePriceScale.fixedStep(for: instruments[2]) == 1_000)
+}
+
+@Test func bitcoinGuidesKeepThreeLinesEvenForFlatMarkets() throws {
+    let candle = MarketCandle(openTime: .now, open: 59_000, high: 59_000, low: 59_000, close: 59_000)
+    let scale = try #require(CandlePriceScale([candle], fixedStep: 1_000))
+    #expect(scale.prices == [60_000, 59_000, 58_000])
+    #expect(scale.y(for: candle.close, height: 82) == 41)
+}
