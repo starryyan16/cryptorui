@@ -82,51 +82,27 @@ struct MarketHistoryChart<LiveChart: View>: View {
 
     @ViewBuilder
     private func candleBody(_ series: CandleHistory.Series, interval: ChartInterval) -> some View {
-        if let first = series.candles.first, let last = series.candles.last {
-            HStack {
-                Text("低 \(instrument.format(series.candles.map(\.low).min()))")
-                Spacer()
-                if series.failed { Text("待更新").foregroundStyle(.orange) }
-                Spacer()
-                Text("高 \(instrument.format(series.candles.map(\.high).max()))")
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
-
-            CandlePlot(candles: series.candles, interval: interval)
+        if !series.candles.isEmpty {
+            CandlePlot(candles: series.candles, interval: interval, quoteUnit: instrument.quote, stale: series.failed)
                 .frame(height: plotHeight)
                 .accessibilityIdentifier("candle-plot")
-            HStack {
-                Text(timeLabel(first.openTime, interval: interval))
-                Spacer()
-                Text(timeLabel(last.openTime, interval: interval))
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
         } else {
             Text(!active ? "已暂停刷新" : series.failed ? "K 线加载失败，稍后重试" :
                     series.fetched == nil ? "正在加载 K 线…" : "暂无 K 线数据")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: plotHeight + 32)
+                .frame(maxWidth: .infinity, minHeight: plotHeight)
         }
     }
 
     private var plotHeight: CGFloat {
         #if os(macOS)
-        65
+        100
         #else
-        120
+        155
         #endif
     }
 
-    private func timeLabel(_ time: Date, interval: ChartInterval) -> String {
-        interval == .oneHour
-            ? time.formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute())
-            : time.formatted(date: .omitted, time: .shortened)
-    }
 }
 
 extension MarketHistoryChart where LiveChart == EmptyView {

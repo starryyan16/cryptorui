@@ -92,3 +92,26 @@ func loadsExchangeKlinesForSelectedMarketAndInterval(instrument: MarketInstrumen
     let snapshot = history.snapshot(for: .initial, interval: .oneHour)
     #expect(snapshot.candles.isEmpty && snapshot.fetched == nil && !snapshot.failed)
 }
+
+@Test func labelsTheExactPricesAtTheThreeCandleGuides() throws {
+    let first = MarketCandle(openTime: .now, open: 25, high: 40, low: 20, close: 33)
+    let last = MarketCandle(openTime: .now, open: 5, high: 15, low: 2, close: 8)
+    let scale = try #require(CandlePriceScale([first, last]))
+    #expect(scale.prices == [40, 21, 2])
+    #expect(scale.prices.map { scale.y(for: $0, height: 82) } == scale.guides(height: 82))
+    #expect(CandlePriceScale([]) == nil)
+}
+
+@Test func preservesSubTickPrecisionAndKeepsFlatCandlesCentered() throws {
+    let low = try #require(Decimal(string: "0.00000001"))
+    let high = try #require(Decimal(string: "0.00000002"))
+    let candle = MarketCandle(openTime: .now, open: low, high: high, low: low, close: high)
+    let scale = try #require(CandlePriceScale([candle]))
+    #expect(scale.labels(locale: Locale(identifier: "en_US")) == ["0.00000002", "0.000000015", "0.00000001"])
+
+    let flat = MarketCandle(openTime: .now, open: low, high: low, low: low, close: low)
+    let flatScale = try #require(CandlePriceScale([flat]))
+    #expect(flatScale.prices == [low, low, low])
+    #expect(flatScale.y(for: low, height: 137) == 68.5)
+    #expect(flatScale.guides(height: 137) == [8, 68.5, 129])
+}
