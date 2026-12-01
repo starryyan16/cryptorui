@@ -89,7 +89,8 @@ struct BloombergNewsView: View {
                     if headlines.isEmpty {
                         message("公开新闻源暂无该币种的相关标题")
                     } else {
-                        headlineRows(Array(headlines.prefix(2)))
+                        assessment(incident)
+                        headlineRows(headlines)
                     }
                 case .unavailable:
                     message("暂时无法加载相关报道")
@@ -153,6 +154,49 @@ struct BloombergNewsView: View {
         .accessibilityLabel("我的关注")
     }
 
+    @ViewBuilder
+    private func assessment(_ incident: MarketNewsIncident) -> some View {
+        switch incident.analysis {
+        case .waiting, .loading:
+            Text(active ? "GPT 正在分析…" : "GPT 分析已暂停")
+                .font(.caption2).foregroundStyle(.secondary)
+        case .failed(let error):
+            HStack(spacing: 5) {
+                Text(error.title).font(.caption2).foregroundStyle(.secondary)
+                if error != .missingKey && active {
+                    Button("重试") { watch.analyzeNews(incident.id) }
+                        .buttonStyle(.borderless)
+                        .font(.caption2)
+                }
+            }
+        case .result(let report):
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text("GPT · \(report.impact.title)").font(.caption.weight(.semibold))
+                        .foregroundStyle(impactColor(report.impact))
+                    Spacer()
+                    if !report.sourceIDs.isEmpty {
+                        Text("依据 " + Array(Set(report.sourceIDs)).sorted().map { "#\($0)" }.joined(separator: " "))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                Text(report.rationale).font(.caption)
+                Text("不确定性 · \(report.uncertainty)").font(.caption2).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(7)
+            .background(colors.background.opacity(0.7), in: RoundedRectangle(cornerRadius: 7))
+        }
+    }
+
+    private func impactColor(_ impact: NewsAssessment.Impact) -> Color {
+        switch impact {
+        case .bullish: colors.teal
+        case .bearish: colors.copper
+        default: .primary
+        }
+    }
+
     private func message(_ text: String) -> some View {
         Text(text)
             .font(.caption)
@@ -162,10 +206,10 @@ struct BloombergNewsView: View {
 
     private func headlineRows(_ headlines: [BloombergHeadline]) -> some View {
         VStack(spacing: 0) {
-            ForEach(headlines) { headline in
+            ForEach(Array(headlines.enumerated()), id: \.element.id) { index, headline in
                 Link(destination: headline.url) {
                     HStack(spacing: 12) {
-                        Text(headline.title)
+                        Text(incident == nil ? headline.title : "\(index + 1). \(headline.title)")
                             .font(.system(size: 11, weight: .medium))
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)

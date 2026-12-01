@@ -3,6 +3,7 @@ import SwiftUI
 struct IslandSettingsView: View {
     @Bindable var preferences: IslandPreferences
     let resetPosition: () -> Void
+    let analysisCredentialsChanged: (Bool) -> Void
     let dismiss: () -> Void
     @State private var page: Page = .appearance
     @Environment(\.colorScheme) private var systemScheme
@@ -12,6 +13,7 @@ struct IslandSettingsView: View {
         case compact = "折叠栏"
         case expanded = "展开面板"
         case general = "通用"
+        case analysis = "GPT 分析"
 
         var icon: String {
             switch self {
@@ -19,6 +21,7 @@ struct IslandSettingsView: View {
             case .compact: "rectangle.topthird.inset.filled"
             case .expanded: "rectangle.expand.vertical"
             case .general: "gearshape"
+            case .analysis: "sparkles"
             }
         }
     }
@@ -113,6 +116,10 @@ struct IslandSettingsView: View {
                 Toggle("显示行情图表", isOn: $preferences.options.showsChart)
                 Divider()
                 Toggle("显示彭博快讯", isOn: $preferences.options.showsNews)
+            }
+        case .analysis:
+            group {
+                OpenAIAnalysisSettings(credentialsChanged: analysisCredentialsChanged)
             }
         case .general:
             group {

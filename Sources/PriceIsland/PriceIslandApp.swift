@@ -287,6 +287,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate {
             window.contentView = NSHostingView(rootView: IslandSettingsView(
                 preferences: preferences,
                 resetPosition: { [weak self] in self?.resetPanelPosition() },
+                analysisCredentialsChanged: { [weak self] in self?.watch.analysisCredentialsChanged(configured: $0) },
                 dismiss: { [weak window] in window?.close() }
             ))
             window.center()

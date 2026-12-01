@@ -68,7 +68,7 @@ private func trade(_ price: Decimal, after seconds: TimeInterval = 3_600) -> Tra
     }, stream: { feed, receive in
         #expect(feed.instrument == .initial)
         for await tick in stream { receive(tick) }
-    })
+    }, analyze: { _, _ in throw OpenAINewsError.missingKey })
     watch.toggle(.initial)
     #expect(MarketNewsWatch(defaults: defaults).follows(.initial))
     #expect(calls == 0)
