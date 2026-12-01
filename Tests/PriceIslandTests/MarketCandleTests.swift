@@ -168,3 +168,33 @@ func loadsExchangeKlinesForSelectedMarketAndInterval(instrument: MarketInstrumen
     #expect(zoomed.prices.allSatisfy { $0 >= zoomed.low && $0 <= zoomed.high })
     #expect(Set(zoomed.labels(locale: Locale(identifier: "en_US"))).count == zoomed.prices.count)
 }
+
+@Test func dragsTheCandlesWithoutChangingTheirSizeOrTheFixedTickSpacing() throws {
+    let candle = MarketCandle(openTime: .now, open: 59_000, high: 60_000, low: 57_800, close: 59_500)
+    let scale = try #require(CandlePriceScale([candle], fixedStep: 1_000))
+    let up = scale.panOffset(from: 0, drag: -11, height: 82)
+    let down = scale.panOffset(from: 0, drag: 11, height: 82)
+    #expect(abs(NSDecimalNumber(decimal: up + 500).doubleValue) < 0.0001)
+    #expect(abs(NSDecimalNumber(decimal: down - 500).doubleValue) < 0.0001)
+
+    let movedUp = scale.panned(by: up)
+    let movedDown = scale.panned(by: down)
+    #expect(movedUp.prices == [59_000, 58_000, 57_000])
+    #expect(movedDown.prices == [60_000, 59_000, 58_000])
+    #expect(movedUp.high - movedUp.low == scale.high - scale.low)
+    let before = scale.y(for: candle.close, height: 82)
+    #expect(abs(movedUp.y(for: candle.close, height: 82) - before + 11) < 0.0001)
+    #expect(abs(movedDown.y(for: candle.close, height: 82) - before - 11) < 0.0001)
+    #expect(scale.panned(by: 0).prices == scale.prices)
+}
+
+@Test func panningKeepsZoomAndClampsPriceRangeAtZero() throws {
+    let candle = MarketCandle(openTime: .now, open: 1, high: 10, low: 1, close: 5)
+    let scale = try #require(CandlePriceScale([candle]))
+    let zoomed = scale.zoomed(0.5, around: candle.close)
+    let zoomShift = zoomed.panOffset(from: 0, drag: 18, height: 82)
+    #expect(zoomed.panned(by: zoomShift).high - zoomed.panned(by: zoomShift).low == zoomed.high - zoomed.low)
+    let lowerBound = scale.panOffset(from: 0, drag: -1_000, height: 82)
+    #expect(scale.panned(by: lowerBound).low == 0)
+    #expect(scale.panOffset(from: 0, drag: 1_000, height: 82) == Decimal(27) / 4)
+}

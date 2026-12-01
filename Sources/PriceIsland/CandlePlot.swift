@@ -82,15 +82,41 @@ struct CandlePriceScale {
         default: units = 10
         }
         let step = Decimal(sign: .plus, exponent: exponent, significand: units)
-        var topIndex = upper / step
+        let ticks = Self.visibleTicks(low: lower, high: upper, step: step, limit: 8)
+        return Self(low: lower, high: upper, prices: ticks, usesFixedStep: usesFixedStep)
+    }
+
+    func panOffset(from previous: Decimal, drag: CGFloat, height: CGFloat) -> Decimal {
+        let span = high - low
+        guard span > 0, height > 16 else { return 0 }
+        let shift = span * Decimal(Double(drag / (height - 16)))
+        let limit = span * 3 / 4
+        return min(limit, max(-min(limit, low), previous + shift))
+    }
+
+    func panned(by offset: Decimal) -> Self {
+        guard offset != 0, let origin = prices.first, prices.count > 1 else { return self }
+        let step = origin - prices[1]
+        guard step > 0 else { return self }
+        let lower = max(0, low + offset)
+        let upper = lower + (high - low)
+        let ticks = Self.visibleTicks(low: lower, high: upper, step: step, origin: origin, limit: prices.count + 1)
+        return Self(low: lower, high: upper, prices: ticks, usesFixedStep: usesFixedStep)
+    }
+
+    private static func visibleTicks(low: Decimal, high: Decimal, step: Decimal,
+                                     origin: Decimal = 0, limit: Int) -> [Decimal] {
+        var topIndex = (high - origin) / step
         var index = Decimal()
         NSDecimalRound(&index, &topIndex, 0, .down)
         var ticks: [Decimal] = []
-        while index * step >= lower, ticks.count < 8 {
-            ticks.append(index * step)
+        while ticks.count < limit {
+            let price = origin + index * step
+            guard price >= low else { break }
+            ticks.append(price)
             index -= 1
         }
-        return Self(low: lower, high: upper, prices: ticks, usesFixedStep: usesFixedStep)
+        return ticks
     }
 
     private init(low: Decimal, high: Decimal, prices: [Decimal], usesFixedStep: Bool) {
@@ -117,23 +143,76 @@ struct CandlePlot: View {
 
     @Environment(\.colorScheme) private var scheme
     @State private var zoom = 1.0
+    @State private var priceOffset: Decimal = 0
     @GestureState private var drag: CGFloat = 0
+    @GestureState private var panDrag: CGFloat = 0
     #if os(macOS)
     @State private var axisHovered = false
+    @State private var plotHovered = false
     #endif
 
     var body: some View {
         let factor = CandlePriceScale.adjustedZoom(zoom, drag: drag)
-        let display = scale.zoomed(factor, around: candles.last?.close ?? scale.high)
-        let labels = display.labels()
-        HStack(spacing: 8) {
-            plot(display)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("K 线图")
-                .accessibilityValue(accessibilitySummary(labels: labels))
-            axis(display, labels: labels)
+        let viewport = scale.zoomed(factor, around: candles.last?.close ?? scale.high)
+        GeometryReader { geometry in
+            let height = geometry.size.height - 18
+            let offset = viewport.panOffset(from: priceOffset, drag: panDrag, height: height)
+            let display = viewport.panned(by: offset)
+            let labels = display.labels()
+            HStack(spacing: 8) {
+                plot(display)
+                    .overlay(alignment: .top) { plotDragArea(viewport, height: height) }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("K 线图")
+                    .accessibilityValue(accessibilitySummary(labels: labels))
+                    .accessibilityIdentifier("candle-price-plot")
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: movePlot(viewport, drag: 12, height: height)
+                        case .decrement: movePlot(viewport, drag: -12, height: height)
+                        @unknown default: break
+                        }
+                    }
+                    .accessibilityAction(named: Text("恢复图表"), reset)
+                axis(display, labels: labels)
+            }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private func plotDragArea(_ viewport: CandlePriceScale, height: CGFloat) -> some View {
+        Color.clear
+            .frame(height: max(0, height))
+            .contentShape(Rectangle())
+            #if os(macOS)
+            .onHover { over in
+                plotHovered = over
+                (over ? NSCursor.openHand : .arrow).set()
+            }
+            .onChange(of: panDrag != 0) { _, dragging in
+                if plotHovered { (dragging ? NSCursor.closedHand : .openHand).set() }
+            }
+            .onDisappear {
+                if plotHovered { NSCursor.arrow.set() }
+            }
+            #endif
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 2)
+                    .updating($panDrag) { value, translation, _ in translation = value.translation.height }
+                    .onEnded { value in movePlot(viewport, drag: value.translation.height, height: height) }
+            )
+            .onTapGesture(count: 2, perform: reset)
+            .help("上下拖动移动价格区间，双击恢复")
+            .accessibilityHidden(true)
+    }
+
+    private func movePlot(_ viewport: CandlePriceScale, drag: CGFloat, height: CGFloat) {
+        priceOffset = viewport.panOffset(from: priceOffset, drag: drag, height: height)
+    }
+
+    private func reset() {
+        zoom = 1
+        priceOffset = 0
     }
 
     private func plot(_ display: CandlePriceScale) -> some View {
@@ -230,7 +309,7 @@ struct CandlePlot: View {
                 .updating($drag) { value, translation, _ in translation = value.translation.height }
                 .onEnded { value in zoom = CandlePriceScale.adjustedZoom(zoom, drag: value.translation.height) }
         )
-        .onTapGesture(count: 2) { zoom = 1 }
+        .onTapGesture(count: 2, perform: reset)
         .help("向上拖动放大，向下拖动缩小，双击恢复")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("价格刻度缩放")
@@ -243,7 +322,7 @@ struct CandlePlot: View {
             @unknown default: break
             }
         }
-        .accessibilityAction(named: Text("恢复价格刻度")) { zoom = 1 }
+        .accessibilityAction(named: Text("恢复价格刻度"), reset)
     }
 
     private var axisFont: Font { .system(size: 10, weight: .medium).monospacedDigit() }
